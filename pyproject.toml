@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "code-as-pixels"
+version = "0.1.0"
+description = "Code as Pixels: Closed-Loop Programmatic Pixel Control for Frozen Text-to-Image and Image-Editing Flow Models"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.4",
+    "diffusers>=0.35",
+    "transformers>=4.46",
+    "accelerate>=1.0",
+    "safetensors>=0.4",
+    "sentencepiece>=0.2",
+    "protobuf>=4.25",
+    "pillow>=10.0",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "openai>=1.60",
+    "huggingface_hub>=0.25",
+    "scipy>=1.11",
+    "scikit-image>=0.22",
+]
+
+[project.optional-dependencies]
+benchmarks = [
+    "datasets>=2.20",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+code-as-pixels = "code_as_pixels.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
