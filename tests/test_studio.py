@@ -1,0 +1,191 @@
+"""CPU-only integration tests for T2I Trajectory Tree engine, AI Takeover, Human Forking, Studio HTTP API, and static HTML export."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+import torch
+from PIL import Image
+
+from code_as_pixels.studio.server import StudioServer, _make_handler, create_builtin_demo_tree
+from code_as_pixels.t2i.engine import T2IConfig
+from code_as_pixels.t2i.tree import TrajectoryTreeSession, export_standalone_html, import_t2i_trace_to_tree
+from code_as_pixels.utils.io import save_png_atomic, write_json_atomic
+
+
+class _MockBackbone:
+    """Fast deterministic CPU flow-matching mock backbone for end-to-end tree testing."""
+
+    def __init__(self, height: int = 64, width: int = 64):
+        self.kind = "flux"
+        self.device = "cpu"
+        self.h, self.w = height, width
+        self.lat_hw = (height // 8, width // 8)
+        self.cfg = 3.5
+        self.pipe = type("P", (), {})()
+
+    def set_size(self, height: int, width: int):
+        self.h, self.w = height, width
+        self.lat_hw = (height // 8, width // 8)
+
+    def encode_text(self, prompt: str):
+        return {"prompt": prompt}
+
+    def sigmas(self, T: int) -> list[float]:
+        return [float(1.0 - i / T) for i in range(T + 1)]
+
+    def pipeline_noise(self, n: int = 1, seed: int = 42) -> torch.Tensor:
+        g = torch.Generator("cpu").manual_seed(seed)
+        return torch.randn((n, 16, *self.lat_hw), generator=g, dtype=torch.float32)
+
+    def velocity(self, x: torch.Tensor, sigma: float, cond: dict) -> torch.Tensor:
+        # Linear drift toward a constant target latent
+        target = torch.zeros_like(x) + 0.2
+        return (x - target) / max(sigma, 1e-2) * 0.1
+
+    def euler_step(self, x: torch.Tensor, v: torch.Tensor, s: float, sn: float) -> torch.Tensor:
+        return x + (sn - s) * v
+
+    def decode(self, lat: torch.Tensor) -> np.ndarray:
+        ch = lat[0, :3].detach().cpu().numpy().transpose(1, 2, 0)
+        img = np.clip((ch * 60.0 + 128.0), 0, 255).astype(np.uint8)
+        return np.array(Image.fromarray(img).resize((self.w, self.h), Image.Resampling.BILINEAR))
+
+    def encode(self, rgb: np.ndarray) -> torch.Tensor:
+        sm = np.array(Image.fromarray(rgb).resize((self.lat_hw[1], self.lat_hw[0]), Image.Resampling.BILINEAR))
+        t = (torch.from_numpy(sm).permute(2, 0, 1).float() - 128.0) / 60.0
+        out = torch.zeros((1, 16, *self.lat_hw), dtype=torch.float32)
+        out[0, :3] = t
+        return out
+
+
+def test_tree_base_and_human_fork_end_to_end():
+    with tempfile.TemporaryDirectory() as td:
+        bb = _MockBackbone(64, 64)
+        cfg = T2IConfig(backbone="flux", height=64, width=64, steps=20, view_size=64, device="cpu", vlm_backend="codex")
+        sess = TrajectoryTreeSession(td, cfg=cfg, backbone=bb)
+
+        b0 = sess.generate_base("two red apples on a wooden table", seed=7)
+        assert b0["id"] == "b0" and b0["author"] == "base"
+        assert (Path(td) / b0["final_image"]).exists()
+        assert any(f["has_latent"] for f in b0["frames"])
+
+        # Direct human fork using custom code override at first cached step
+        edit_step = next(f["step"] for f in b0["frames"] if f["has_latent"])
+        code = (
+            "from PIL import ImageDraw\n"
+            "def edit_image(img):\n"
+            "    out = img.copy()\n"
+            "    ImageDraw.Draw(out).rectangle([8, 8, 28, 28], fill=(20, 220, 60))\n"
+            "    return out\n"
+        )
+        b1 = sess.human_fork_denoise(
+            parent_branch="b0",
+            edit_step=edit_step,
+            instruction="Paint a green square in the top-left",
+            code_override=code,
+            reentry_step=edit_step,
+            eps_mode="fresh",
+            sde_steps=2,
+            eta=0.4,
+        )
+        assert b1["id"] == "b1" and b1["author"] == "human" and b1["parent_branch"] == "b0"
+        assert (Path(td) / b1["draft"]).exists()
+        assert (Path(td) / b1["mask"]).exists()
+        assert (Path(td) / b1["diff_vs_parent"]).exists()
+
+        # Re-run modified code in sandbox on the saved draft
+        draft_id = next(iter(sess.tree["drafts"].keys()))
+        code2 = code.replace("(20, 220, 60)", "(220, 40, 40)")
+        d2 = sess.human_rerun_code(draft_id, code2)
+        assert "(220, 40, 40)" in d2["code"]
+
+
+def test_builtin_demo_and_standalone_html_export():
+    with tempfile.TemporaryDirectory() as td:
+        sdir = create_builtin_demo_tree(Path(td) / "demo")
+        tree = json.loads((sdir / "tree.json").read_text())
+        assert set(tree["branches"].keys()) == {"b0", "b1", "b2", "b3"}
+        assert tree["branches"]["b1"]["author"] == "ai"
+        assert tree["branches"]["b3"]["author"] == "human"
+
+        html_out = export_standalone_html(sdir, Path(td) / "standalone.html")
+        text = html_out.read_text()
+        assert html_out.exists() and len(text) > 10_000
+        assert "window.__CAP_STATIC_TREE__" in text
+        assert "data:image/png;base64," in text
+
+
+def test_import_t2i_trace_adapter():
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "cli_case"
+        src.mkdir()
+        img = np.full((64, 64, 3), 120, dtype=np.uint8)
+        img2 = img.copy()
+        img2[10:30, 10:30] = [240, 50, 50]
+        save_png_atomic(img, src / "plain.png")
+        save_png_atomic(img, src / "film_r1_step15.png")
+        save_png_atomic(img, src / "film_r1_step25.png")
+        save_png_atomic(img2, src / "round1_draft.png")
+        save_png_atomic(np.full((64, 64), 255, dtype=np.uint8), src / "round1_mask.png")
+        save_png_atomic(img2, src / "round1_final.png")
+        save_png_atomic(img2, src / "final.png")
+        write_json_atomic(
+            dict(
+                prompt="A red square",
+                backbone="flux",
+                steps=50,
+                seed=42,
+                film_steps=[15, 25],
+                history=[
+                    dict(
+                        round=1,
+                        action="EDIT",
+                        code_ok=True,
+                        applied_edit_step=25,
+                        applied_reentry_step=15,
+                        diagnosis="Missing red square",
+                        code_plan="Draw red square",
+                        code="def edit_image(img): return img",
+                        eps_mode="fresh",
+                        sde_steps=2,
+                        eta=0.5,
+                        mask_frac=0.1,
+                    )
+                ],
+            ),
+            src / "trace.json",
+        )
+        out_tree = import_t2i_trace_to_tree(src, Path(td) / "imported")
+        tree = json.loads(out_tree.read_text())
+        assert "b0" in tree["branches"] and "b1" in tree["branches"]
+        assert tree["branches"]["b1"]["reentry_step"] == 15
+
+
+def test_studio_http_server_endpoints():
+    with tempfile.TemporaryDirectory() as td:
+        sdir = create_builtin_demo_tree(Path(td) / "sess")
+        studio = StudioServer(sdir, live=False)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(studio))
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as r:
+                assert r.status == 200 and b"Trajectory Studio" in r.read()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state") as r:
+                st = json.loads(r.read().decode())
+                assert st["live"] is False and "b0" in st["tree"]["branches"]
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/media/branches/b0/final.png") as r:
+                assert r.status == 200 and r.read(8).startswith(b"\x89PNG")
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/export-html") as r:
+                assert r.status == 200 and b"window.__CAP_STATIC_TREE__" in r.read()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()

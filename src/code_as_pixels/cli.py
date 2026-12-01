@@ -12,7 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .backbones import DEFAULT_MODEL_REPOS
-from .t2i import T2IConfig, run_t2i_batch, run_t2i_single
+from .studio import serve_studio
+from .t2i import T2IConfig, export_standalone_html, import_t2i_trace_to_tree, run_t2i_batch, run_t2i_single
 from .ti2i import TI2IConfig, run_ti2i_batch, run_ti2i_single
 
 
@@ -292,6 +293,41 @@ def _cmd_check(_args: argparse.Namespace) -> None:
         print(f"  {k:6s} -> {env_override or v}")
 
 
+def _cmd_studio(args: argparse.Namespace) -> None:
+    cfg = T2IConfig(
+        backbone=args.backbone,
+        model_path=args.model_path,
+        height=args.height,
+        width=args.width,
+        steps=args.steps,
+        guidance=args.guidance,
+        seed=args.seed,
+        vlm_backend=args.vlm_backend,
+        vlm_model=args.vlm_model,
+        vlm_reasoning=args.vlm_reasoning,
+        vlm_timeout=args.vlm_timeout,
+        vlm_retries=args.vlm_retries,
+        budget_usd=args.budget,
+        device=args.device,
+    )
+    serve_studio(
+        session_dir=args.dir,
+        host=args.host,
+        port=args.port,
+        live=args.live,
+        cfg=cfg,
+        demo=args.demo,
+    )
+
+
+def _cmd_export_tree(args: argparse.Namespace) -> None:
+    src = Path(args.dir)
+    if not (src / "tree.json").exists() and (src / "trace.json").exists():
+        import_t2i_trace_to_tree(src, src)
+    out = export_standalone_html(src, args.out)
+    print(f"[export-tree] Wrote self-contained interactive HTML -> {out.resolve()}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="code-as-pixels",
@@ -372,6 +408,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--benchmarks", default="gedit_v1,imgedit_basic,risebench_pp,gedit_v2")
     p_prep.add_argument("--token", default=None)
     p_prep.set_defaults(func=_cmd_prepare_benchmarks)
+
+    # --- studio ---
+    p_st = sub.add_parser("studio", help="Launch interactive T2I Trajectory Tree Studio (Live GPU or Offline Explorer)")
+    p_st.add_argument("--dir", type=Path, default=Path("outputs/studio_session"), help="Session folder (tree.json or trace.json)")
+    p_st.add_argument("--live", action="store_true", help="Enable Live GPU generation, AI Takeover, and Human-in-the-Loop forking")
+    p_st.add_argument("--demo", action="store_true", help="Populate session with the built-in interactive demo tree")
+    p_st.add_argument("--host", default="127.0.0.1")
+    p_st.add_argument("--port", type=int, default=7860)
+    p_st.add_argument("--backbone", choices=("flux", "qwen", "sd35", "flux2"), default="flux")
+    p_st.add_argument("--model-path", default=None)
+    p_st.add_argument("--height", type=int, default=0)
+    p_st.add_argument("--width", type=int, default=0)
+    p_st.add_argument("--steps", type=int, default=0)
+    p_st.add_argument("--guidance", type=float, default=0.0)
+    p_st.add_argument("--seed", type=int, default=42)
+    p_st.add_argument("--device", default="cuda")
+    _add_vlm_args(p_st, default_budget=20.0)
+    p_st.set_defaults(func=_cmd_studio)
+
+    # --- export-tree ---
+    p_exp = sub.add_parser("export-tree", help="Export a T2I trajectory tree or trace folder to a standalone offline HTML file")
+    p_exp.add_argument("--dir", type=Path, required=True, help="Session directory containing tree.json or trace.json")
+    p_exp.add_argument("--out", type=Path, required=True, help="Output standalone .html file path")
+    p_exp.set_defaults(func=_cmd_export_tree)
 
     # --- check ---
     p_chk = sub.add_parser("check", help="Inspect Python/CUDA environment, GPU VRAM, and VLM/HF configuration")

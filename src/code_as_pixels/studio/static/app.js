@@ -1,0 +1,655 @@
+/* Code as Pixels — SuperMimic-style Interactive Trajectory Tree Studio */
+
+const state = {
+  live: false,
+  busy: false,
+  config: {},
+  tree: null,
+  selectedBranch: null,
+  forkTarget: null, // { branchId, step, preview, sigma, hasLatent }
+  activeDraft: null,
+  visualMode: "final_compare", // final_compare | draft_compare | mask | heatmap
+  panelTab: "story", // story | human | ai
+  curtainPct: 50,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function mediaUrl(rel) {
+  if (!rel) return "";
+  if (rel.startsWith("data:") || rel.startsWith("http") || rel.startsWith("/")) return rel;
+  return `/media/${rel}`;
+}
+
+function phaseLabel(step, T) {
+  const frac = step / Math.max(1, T);
+  if (step >= T) return "Final Render";
+  if (frac <= 0.35) return "Layout & Count";
+  if (frac <= 0.65) return "Structure & Form";
+  return "Color & Detail";
+}
+
+function orderedBranches(tree) {
+  const bs = Object.values(tree.branches || {});
+  const byParent = {};
+  for (const b of bs) {
+    const p = b.parent_branch || "__root__";
+    (byParent[p] = byParent[p] || []).push(b);
+  }
+  const out = [];
+  function dfs(pid) {
+    for (const b of byParent[pid] || []) {
+      out.push(b);
+      dfs(b.id);
+    }
+  }
+  dfs("__root__");
+  for (const b of bs) {
+    if (!out.includes(b)) out.push(b);
+  }
+  return out;
+}
+
+function collectColumns(tree, branches) {
+  const T = tree.steps || 50;
+  const s = new Set();
+  for (const b of branches) {
+    for (const f of b.frames || []) s.add(Number(f.step));
+    if (b.edit_step != null) s.add(Number(b.edit_step));
+    if (b.reentry_step != null && b.reentry_step > 0) s.add(Number(b.reentry_step));
+  }
+  s.add(T);
+  return Array.from(s).sort((a, b) => a - b);
+}
+
+/* ---------- Rendering: Header & Mode ---------- */
+
+function renderHeader() {
+  const badge = $("modeBadge");
+  if (state.live) {
+    badge.textContent = `Live GPU · ${(state.config.backbone || "flux").toUpperCase()}`;
+    badge.classList.add("live");
+  } else {
+    badge.textContent = "Offline Explorer";
+    badge.classList.remove("live");
+  }
+
+  $("liveComposer").hidden = !state.live;
+  $("offlinePromptBar").hidden = state.live;
+  $("offlineHumanNotice").hidden = state.live;
+  $("exportBtn").hidden = Boolean(window.__CAP_STATIC_TREE__);
+  $("demoBtn").hidden = Boolean(window.__CAP_STATIC_TREE__);
+
+  const tree = state.tree;
+  if (!tree || !tree.prompt) {
+    $("offlinePromptText").textContent = "No trajectory loaded yet. Click 'Load Demo' to explore an interactive example.";
+    $("metaChips").innerHTML = "";
+    return;
+  }
+
+  $("offlinePromptText").textContent = `“${tree.prompt}”`;
+  if (state.live && !$("promptInput").value) {
+    $("promptInput").value = tree.prompt;
+  }
+  const nBranches = Object.keys(tree.branches || {}).length;
+  const chips = [
+    (tree.backbone || "flux").toUpperCase(),
+    `${tree.steps || 50} steps`,
+    `Seed ${tree.seed ?? 42}`,
+    `${nBranches} branch${nBranches === 1 ? "" : "es"}`,
+  ];
+  $("metaChips").innerHTML = chips.map((c) => `<span class="meta-chip">${c}</span>`).join("");
+
+  const disabled = !state.live || state.busy;
+  $("genBaseBtn").disabled = disabled;
+  $("heroAiBtn").disabled = disabled || !tree.root_branch;
+  $("runAiTakeoverBtn").disabled = disabled || !state.selectedBranch;
+  $("previewDraftBtn").disabled = disabled || !state.forkTarget || !state.forkTarget.hasLatent;
+  $("forkDenoiseBtn").disabled = disabled || !state.forkTarget || !state.forkTarget.hasLatent;
+}
+
+/* ---------- Rendering: Interactive Trajectory Tree + SVG Connectors ---------- */
+
+function renderTree() {
+  const content = $("treeContent");
+  const svg = $("treeSvg");
+  const tree = state.tree;
+  if (!tree || !Object.keys(tree.branches || {}).length) {
+    content.innerHTML = `<div class="empty-note" style="margin:24px 0">No trajectory yet. Enter a prompt above and click <strong>Generate Base</strong>, or click <strong>Load Demo</strong>.</div>`;
+    svg.innerHTML = "";
+    return;
+  }
+
+  const branches = orderedBranches(tree);
+  const cols = collectColumns(tree, branches);
+  const T = tree.steps || 50;
+  const gridCols = `210px repeat(${cols.length}, minmax(108px, 1fr))`;
+
+  let html = `<div class="ruler" style="grid-template-columns:${gridCols}">`;
+  html += `<div class="ruler-label">Branch</div>`;
+  for (const k of cols) {
+    const sig = tree.sigmas && tree.sigmas[k] != null ? `σ=${Number(tree.sigmas[k]).toFixed(2)}` : "";
+    html += `<div class="ruler-tick"><div class="ruler-step">${k >= T ? "Final" : `Step ${k}`}</div><div class="ruler-phase">${k >= T ? `t=${T}` : sig || phaseLabel(k, T)}</div></div>`;
+  }
+  html += `</div>`;
+
+  for (const b of branches) {
+    const isSel = b.id === state.selectedBranch;
+    const badgeCls = b.author === "ai" ? "badge-ai" : b.author === "human" ? "badge-human" : "badge-base";
+    const authorLbl = b.author === "ai" ? "AI" : b.author === "human" ? "Human" : "Base";
+    const star = b.winner || b.ai_accepted ? `<span class="branch-badge badge-star">★ Selected</span>` : "";
+    const stepMeta =
+      b.parent_branch != null
+        ? `from ${b.parent_branch} · t${b.edit_step} → t${b.reentry_step}`
+        : `t0 → t${T} · ${b.nfe || T} NFE`;
+
+    html += `<div class="branch-row author-${b.author} ${isSel ? "selected" : ""}" data-branch="${b.id}" style="grid-template-columns:${gridCols}">`;
+    html += `
+      <div class="branch-meta" data-select-branch="${b.id}">
+        <div class="branch-badge-row">
+          <span class="branch-badge ${badgeCls}">${authorLbl} · ${b.label}</span>
+          ${star}
+        </div>
+        <div class="branch-summary">${escapeHtml(b.short_summary || b.label)}</div>
+        <div class="branch-sub">${stepMeta}</div>
+      </div>`;
+
+    const frameByStep = {};
+    for (const f of b.frames || []) frameByStep[Number(f.step)] = f;
+
+    for (const k of cols) {
+      const f = frameByStep[k];
+      html += `<div class="node-cell" data-node="${b.id}:${k}">`;
+      if (f && f.preview) {
+        const isFinal = k >= T;
+        const isTarget = state.forkTarget && state.forkTarget.branchId === b.id && state.forkTarget.step === k;
+        const cls = [
+          "step-card",
+          isFinal ? "is-final" : "",
+          isFinal && isSel ? `selected-final author-${b.author}` : "",
+          isTarget ? "is-fork-target" : "",
+        ].join(" ");
+        const hoverText = isFinal ? "Inspect" : state.live && f.has_latent ? "+ Steer here" : "Inspect step";
+        html += `
+          <div class="${cls}" data-click-node="${b.id}" data-step="${k}">
+            <img src="${mediaUrl(f.preview)}" alt="${b.label} step ${k}" loading="lazy">
+            <span class="step-hover-pill">${hoverText}</span>
+          </div>`;
+        if (b.parent_branch && k === Number(b.reentry_step)) {
+          const pillCls = b.author === "human" ? "code-pill-human" : "code-pill-ai";
+          const verb = b.reentry_step < b.edit_step ? `Rewind ${b.edit_step}→${b.reentry_step}` : `Code @ t${b.edit_step}`;
+          html += `<span class="code-pill-tag ${pillCls}" data-select-branch="${b.id}">&lt;/&gt; ${verb}</span>`;
+        }
+      }
+      html += `</div>`;
+    }
+    html += `</div>`;
+  }
+
+  content.innerHTML = html;
+
+  // Bind click events
+  content.querySelectorAll("[data-select-branch]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      selectBranch(el.dataset.selectBranch);
+    });
+  });
+
+  content.querySelectorAll("[data-click-node]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const bid = el.dataset.clickNode;
+      const step = Number(el.dataset.step);
+      selectBranch(bid);
+      if (step < T) {
+        selectForkTarget(bid, step);
+        setPanelTab("human");
+      } else {
+        setPanelTab("story");
+      }
+    });
+  });
+
+  requestAnimationFrame(() => drawConnectors(branches));
+}
+
+function drawConnectors(branches) {
+  const svg = $("treeSvg");
+  const stage = $("treeStage");
+  if (!stage) return;
+  const sRect = stage.getBoundingClientRect();
+  svg.setAttribute("viewBox", `0 0 ${sRect.width} ${sRect.height}`);
+  svg.setAttribute("width", sRect.width);
+  svg.setAttribute("height", sRect.height);
+
+  const paths = [];
+  const centerOf = (bid, step) => {
+    const el = stage.querySelector(`[data-node="${bid}:${step}"] .step-card`) || stage.querySelector(`[data-node="${bid}:${step}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left - sRect.left + r.width / 2, y: r.top - sRect.top + r.height / 2, r };
+  };
+
+  for (const b of branches) {
+    const stroke = b.author === "ai" ? "#0071e3" : b.author === "human" ? "#0f766e" : "#b8b8bf";
+    // Horizontal rail across this branch's rendered frames
+    const frames = (b.frames || []).filter((f) => f.preview).sort((a, c) => a.step - c.step);
+    for (let i = 0; i + 1 < frames.length; i++) {
+      const p1 = centerOf(b.id, frames[i].step);
+      const p2 = centerOf(b.id, frames[i + 1].step);
+      if (p1 && p2) {
+        paths.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="2.2" stroke-opacity="0.45" />`);
+      }
+    }
+
+    // Bezier fork curve from parent(edit_step) -> child(reentry_step or first frame)
+    if (b.parent_branch) {
+      const src = centerOf(b.parent_branch, b.edit_step);
+      const targetStep = frames.length ? frames[0].step : b.reentry_step;
+      const dst = centerOf(b.id, targetStep);
+      if (src && dst) {
+        const midY = src.y + (dst.y - src.y) * 0.55;
+        const isRewind = Number(b.reentry_step) < Number(b.edit_step);
+        const d = `M ${src.x} ${src.y + 42} C ${src.x} ${midY}, ${dst.x} ${midY}, ${dst.x} ${dst.y - 44}`;
+        paths.push(
+          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.6" ${isRewind ? 'stroke-dasharray="6 4"' : ""} stroke-linecap="round" />`
+        );
+        paths.push(`<circle cx="${src.x}" cy="${src.y + 42}" r="4" fill="${stroke}" />`);
+        paths.push(`<circle cx="${dst.x}" cy="${dst.y - 44}" r="4.5" fill="${stroke}" />`);
+      }
+    }
+  }
+  svg.innerHTML = paths.join("");
+}
+
+/* ---------- Rendering: Visual Inspector & Curtain Slider ---------- */
+
+function renderInspector() {
+  const tree = state.tree;
+  if (!tree || !state.selectedBranch || !tree.branches[state.selectedBranch]) return;
+  const b = tree.branches[state.selectedBranch];
+  const parent = b.parent_branch ? tree.branches[b.parent_branch] : null;
+
+  $("inspBranchTag").textContent = b.author === "ai" ? "AI Takeover Branch" : b.author === "human" ? "Human Co-Pilot Branch" : "Baseline Trajectory";
+  $("inspTitle").textContent = `${b.label} — ${b.short_summary || ""}`;
+  $("aiBranchHint").textContent = `Target branch: ${b.label} (${b.id})`;
+
+  // Segmented tabs availability
+  const hasParent = Boolean(parent);
+  $("viewModeSeg").querySelectorAll(".seg-btn").forEach((btn) => {
+    const m = btn.dataset.view;
+    btn.classList.toggle("active", m === state.visualMode);
+    if (!hasParent && m !== "final_compare") {
+      btn.disabled = true;
+      btn.style.opacity = "0.4";
+    } else {
+      btn.disabled = false;
+      btn.style.opacity = "1";
+    }
+  });
+
+  const curtain = $("curtainBox");
+  const single = $("singleImgWrap");
+
+  if (!hasParent) {
+    curtain.hidden = true;
+    single.hidden = false;
+    $("singleImg").src = mediaUrl(b.final_image);
+    $("singleImgTag").textContent = "Base Final (Plain ODE)";
+    $("visualCaption").textContent = "Untouched baseline generation from frozen flow matching. Click any child branch to compare before & after code guidance.";
+  } else if (state.visualMode === "final_compare") {
+    curtain.hidden = false;
+    single.hidden = true;
+    $("curtainBefore").src = mediaUrl(parent.final_image);
+    $("curtainAfter").src = mediaUrl(b.final_image);
+    $("tagLeft").textContent = `${parent.label} Final`;
+    $("tagRight").textContent = `${b.label} Final`;
+    $("visualCaption").textContent = "Drag horizontally to see how the mid-trajectory pixel edit reshaped the final denoised image while preserving untouched regions.";
+  } else if (state.visualMode === "draft_compare") {
+    const parentFrame = (parent.frames || []).find((f) => Number(f.step) === Number(b.edit_step));
+    curtain.hidden = false;
+    single.hidden = true;
+    $("curtainBefore").src = mediaUrl(parentFrame ? parentFrame.preview : parent.final_image);
+    $("curtainAfter").src = mediaUrl(b.draft_view || b.draft);
+    $("tagLeft").textContent = `Step ${b.edit_step} Preview`;
+    $("tagRight").textContent = "After edit_image(img)";
+    $("visualCaption").textContent = `What the Python code literally drew onto the noisy step-${b.edit_step} preview before latent re-entry at step ${b.reentry_step}.`;
+  } else if (state.visualMode === "mask") {
+    curtain.hidden = true;
+    single.hidden = false;
+    $("singleImg").src = mediaUrl(b.mask_overlay || b.mask);
+    $("singleImgTag").textContent = "Edited Region Mask";
+    $("visualCaption").textContent = "Green contour marks the latent region updated during masked re-entry; pixels outside remain anchored to the parent trajectory.";
+  } else {
+    curtain.hidden = true;
+    single.hidden = false;
+    $("singleImg").src = mediaUrl(b.diff_vs_parent || b.final_image);
+    $("singleImgTag").textContent = "Pixel Difference Heatmap";
+    $("visualCaption").textContent = "Bright regions show where the child final diverged from its parent; dark regions stayed faithful.";
+  }
+
+  // Telemetry chips
+  const chips = [];
+  if (b.parent_branch) {
+    chips.push(`Edit t=${b.edit_step} → Re-entry t=${b.reentry_step}`);
+    if (b.controls) {
+      chips.push(`Noise: ${b.controls.eps_mode}`);
+      if (b.controls.sde_steps > 0) chips.push(`SDE ${b.controls.sde_steps}×η${b.controls.eta}`);
+      if (b.controls.mask_frac != null) chips.push(`Mask ${(b.controls.mask_frac * 100).toFixed(1)}%`);
+    }
+  }
+  if (b.nfe != null) chips.push(`${b.nfe} NFE`);
+  if (b.seconds != null) chips.push(`${b.seconds}s`);
+  $("statStrip").innerHTML = chips.map((c) => `<span class="stat-chip">${c}</span>`).join("");
+
+  // Story & Code tab
+  if (b.instruction) {
+    $("humanPromptBox").hidden = false;
+    $("humanPromptVal").textContent = b.instruction;
+  } else {
+    $("humanPromptBox").hidden = true;
+  }
+
+  $("diagnosisVal").textContent = b.diagnosis || "Baseline trajectory without code edits.";
+  if (b.code_plan) {
+    $("planBlock").hidden = false;
+    $("planVal").textContent = b.code_plan;
+  } else {
+    $("planBlock").hidden = true;
+  }
+
+  if (b.code && b.code.trim()) {
+    $("codeBlock").hidden = false;
+    $("codeVal").textContent = b.code;
+    $("baseNote").hidden = true;
+  } else {
+    $("codeBlock").hidden = true;
+    $("baseNote").hidden = false;
+  }
+}
+
+function selectBranch(bid) {
+  state.selectedBranch = bid;
+  renderHeader();
+  renderTree();
+  renderInspector();
+}
+
+function selectForkTarget(branchId, step) {
+  const b = state.tree.branches[branchId];
+  const f = (b.frames || []).find((fr) => Number(fr.step) === Number(step));
+  if (!f) return;
+  state.forkTarget = { branchId, step, preview: f.preview, sigma: f.sigma, hasLatent: Boolean(f.has_latent) };
+  state.activeDraft = null;
+  $("draftPreviewBox").hidden = true;
+  $("forkThumb").src = mediaUrl(f.preview);
+  $("forkTargetTitle").textContent = `${b.label} · Step ${step}/${state.tree.steps}`;
+  $("forkTargetSub").textContent = f.has_latent
+    ? `σ = ${Number(f.sigma).toFixed(3)} · Cached latent ready for instant branching`
+    : `σ = ${Number(f.sigma).toFixed(3)} · Preview only (offline replay)`;
+  renderHeader();
+  renderTree();
+}
+
+function setPanelTab(tab) {
+  state.panelTab = tab;
+  $("panelTabSeg").querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $("tabStory").hidden = tab !== "story";
+  $("tabHuman").hidden = tab !== "human";
+  $("tabAi").hidden = tab !== "ai";
+}
+
+/* ---------- Curtain Slider Interaction ---------- */
+
+function setCurtain(pct) {
+  state.curtainPct = Math.max(0, Math.min(100, pct));
+  $("curtainBeforeWrap").style.clipPath = `inset(0 ${100 - state.curtainPct}% 0 0)`;
+  $("curtainHandle").style.left = `${state.curtainPct}%`;
+}
+
+function initCurtain() {
+  const box = $("curtainBox");
+  let dragging = false;
+  const move = (clientX) => {
+    const r = box.getBoundingClientRect();
+    setCurtain(((clientX - r.left) / Math.max(1, r.width)) * 100);
+  };
+  box.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    box.setPointerCapture(e.pointerId);
+    move(e.clientX);
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (dragging) move(e.clientX);
+  });
+  box.addEventListener("pointerup", () => { dragging = false; });
+}
+
+/* ---------- Backend API & SSE ---------- */
+
+function showError(msg) {
+  const b = $("errorBanner");
+  if (!msg) { b.hidden = true; return; }
+  b.textContent = msg;
+  b.hidden = false;
+}
+
+function setProgress(active, text = "", step = 0, total = 0) {
+  $("progressBarWrap").hidden = !active;
+  if (!active) return;
+  $("progressText").textContent = text;
+  if (total > 0) {
+    const pct = Math.min(100, Math.round((step / total) * 100));
+    $("progressPct").textContent = `${pct}%`;
+    $("progressFill").style.width = `${pct}%`;
+  } else {
+    $("progressPct").textContent = "";
+    $("progressFill").style.width = "35%";
+  }
+}
+
+async function apiPost(url, payload = {}) {
+  showError("");
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function applyPayload(payload) {
+  state.live = Boolean(payload.live);
+  state.busy = Boolean(payload.busy);
+  state.config = payload.config || {};
+  state.tree = payload.tree;
+  if (state.tree && state.tree.branches) {
+    const sel = state.tree.selected_branch;
+    if (!state.selectedBranch || !state.tree.branches[state.selectedBranch]) {
+      state.selectedBranch = sel && state.tree.branches[sel] ? sel : state.tree.root_branch;
+    }
+    // Default fork target to an intermediate frame of root/selected branch if unset
+    if (!state.forkTarget && state.selectedBranch) {
+      const b = state.tree.branches[state.selectedBranch];
+      const mid = (b.frames || []).find((f) => f.step < state.tree.steps && f.step >= 20) || (b.frames || [])[0];
+      if (mid && mid.step < state.tree.steps) {
+        selectForkTarget(b.id, mid.step);
+      }
+    }
+  }
+  renderHeader();
+  renderTree();
+  renderInspector();
+}
+
+async function refreshState() {
+  const res = await fetch("/api/state");
+  applyPayload(await res.json());
+}
+
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.event === "job_start" || msg.event === "status" || msg.event === "progress") {
+        state.busy = true;
+        setProgress(true, msg.message || "Working...", msg.step || 0, msg.total || 0);
+        renderHeader();
+      } else if (msg.event === "branch_done") {
+        if (msg.branch) {
+          state.selectedBranch = msg.branch.id;
+        }
+        refreshState();
+      } else if (msg.event === "job_done" || msg.event === "ai_accept") {
+        state.busy = false;
+        setProgress(false);
+        refreshState();
+      } else if (msg.event === "job_error") {
+        state.busy = false;
+        setProgress(false);
+        showError(msg.message || "Generation failed.");
+        renderHeader();
+      } else if (msg.event === "tree_updated") {
+        refreshState();
+      }
+    } catch (_) {}
+  };
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+/* ---------- Boot & Event Wiring ---------- */
+
+function bindUI() {
+  initCurtain();
+  setCurtain(50);
+
+  $("viewModeSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn || btn.disabled) return;
+    state.visualMode = btn.dataset.view;
+    renderInspector();
+  });
+
+  $("panelTabSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    setPanelTab(btn.dataset.tab);
+  });
+
+  $("copyCodeBtn").addEventListener("click", async () => {
+    await navigator.clipboard.writeText($("codeVal").textContent || "");
+    $("copyCodeBtn").textContent = "Copied";
+    setTimeout(() => { $("copyCodeBtn").textContent = "Copy"; }, 1200);
+  });
+
+  $("suggestionChips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (chip) $("humanInstrInput").value = chip.dataset.text;
+  });
+
+  $("demoBtn").addEventListener("click", async () => {
+    try {
+      state.selectedBranch = null;
+      state.forkTarget = null;
+      const data = await apiPost("/api/demo");
+      applyPayload(data);
+    } catch (e) { showError(e.message); }
+  });
+
+  $("genBaseBtn").addEventListener("click", async () => {
+    try {
+      state.selectedBranch = null;
+      state.forkTarget = null;
+      await apiPost("/api/generate-base", {
+        prompt: $("promptInput").value.trim(),
+        seed: Number($("seedInput").value || 42),
+      });
+    } catch (e) { showError(e.message); }
+  });
+
+  const triggerAi = async () => {
+    try {
+      const strat = document.querySelector('input[name="aiStrategy"]:checked')?.value || "filmstrip";
+      await apiPost("/api/ai-takeover", { branch_id: state.selectedBranch, strategy: strat, rounds: 2 });
+    } catch (e) { showError(e.message); }
+  };
+  $("heroAiBtn").addEventListener("click", triggerAi);
+  $("runAiTakeoverBtn").addEventListener("click", triggerAi);
+
+  $("previewDraftBtn").addEventListener("click", async () => {
+    if (!state.forkTarget) return;
+    try {
+      setProgress(true, "Agent writing pixel code draft...", 0, 0);
+      const res = await apiPost("/api/human-draft", {
+        parent_branch: state.forkTarget.branchId,
+        edit_step: state.forkTarget.step,
+        instruction: $("humanInstrInput").value.trim(),
+      });
+      setProgress(false);
+      state.activeDraft = res.draft;
+      $("draftPreviewBox").hidden = false;
+      $("draftPreviewImg").src = mediaUrl(res.draft.overlay_image || res.draft.draft_image);
+      $("draftSummary").textContent = res.draft.summary || res.draft.instruction;
+      $("draftMeta").textContent = `Re-entry t=${res.draft.reentry_step} · ${res.draft.controls.eps_mode} · Mask ${(res.draft.controls.mask_frac * 100).toFixed(1)}%`;
+      $("draftCodeEditor").value = res.draft.code;
+      $("advReentry").value = res.draft.reentry_step;
+    } catch (e) {
+      setProgress(false);
+      showError(e.message);
+    }
+  });
+
+  $("rerunCodeBtn").addEventListener("click", async () => {
+    if (!state.activeDraft) return;
+    try {
+      const res = await apiPost("/api/human-rerun-code", {
+        draft_id: state.activeDraft.id,
+        code: $("draftCodeEditor").value,
+      });
+      state.activeDraft = res.draft;
+      $("draftPreviewImg").src = `${mediaUrl(res.draft.overlay_image || res.draft.draft_image)}?t=${Date.now()}`;
+      $("draftMeta").textContent = `Updated · Mask ${(res.draft.controls.mask_frac * 100).toFixed(1)}%`;
+    } catch (e) { showError(e.message); }
+  });
+
+  $("forkDenoiseBtn").addEventListener("click", async () => {
+    if (!state.forkTarget) return;
+    try {
+      const reVal = Number($("advReentry").value || 0);
+      const sdeRaw = $("advSdeSteps").value;
+      const etaRaw = $("advEta").value;
+      await apiPost("/api/human-fork", {
+        parent_branch: state.forkTarget.branchId,
+        edit_step: state.forkTarget.step,
+        instruction: $("humanInstrInput").value.trim(),
+        draft_id: state.activeDraft ? state.activeDraft.id : null,
+        code: state.activeDraft ? $("draftCodeEditor").value : null,
+        reentry_step: reVal > 0 ? reVal : null,
+        eps_mode: $("advEps").value || null,
+        sde_steps: sdeRaw !== "" ? Number(sdeRaw) : null,
+        eta: etaRaw !== "" ? Number(etaRaw) : null,
+      });
+    } catch (e) { showError(e.message); }
+  });
+
+  window.addEventListener("resize", () => {
+    if (state.tree) drawConnectors(orderedBranches(state.tree));
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindUI();
+  if (window.__CAP_STATIC_TREE__) {
+    applyPayload({ live: false, busy: false, config: {}, tree: window.__CAP_STATIC_TREE__ });
+  } else {
+    refreshState();
+    connectEvents();
+  }
+});

@@ -39,3 +39,6 @@ code-as-pixels = "code_as_pixels.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"code_as_pixels.studio" = ["static/*"]

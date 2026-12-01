@@ -6,8 +6,8 @@ A vision-language agent inspects intermediate denoising trajectories or source i
 
 > **Roadmap**
 > - [x] Unified T2I & TI2I codebase and CLI (`code-as-pixels`)
+> - [x] Interactive T2I Trajectory Tree Studio (`code-as-pixels studio`: Live AI Takeover + Human-in-the-Loop branching + Offline Explorer + Standalone HTML export)
 > - [ ] Project blog & interactive showcase website *(coming soon)*
-> - [ ] Offline visual trajectory inspector showing how agent-authored pixel code steers diffusion denoising *(coming soon — all runs already log structured `trace.json`, intermediate previews, `edit_image.py` scripts, masks, and drafts)*
 
 ---
 
@@ -141,6 +141,26 @@ CUDA_VISIBLE_DEVICES=0 code-as-pixels t2i \
 
 ---
 
+### Interactive T2I Trajectory Tree Studio (`code-as-pixels studio`)
+
+Explore how agent-authored pixel code steers diffusion trajectories in a clean, light editorial web interface — supporting both **Autonomous AI Takeover** (`Filmstrip Rewind` or 3-branch `Multi-Proposal Tree`) and **Human-in-the-Loop Steering** (click any intermediate noisy step, add a natural-language instruction, preview/edit the Python pixel code in `<2s`, and fork a new denoised branch):
+
+```bash
+# 1. Zero-GPU interactive demo / offline explorer (works on any laptop)
+code-as-pixels studio --demo --port 7860
+
+# 2. Offline replay of any saved T2I run (automatically adapts trace.json or tree.json)
+code-as-pixels studio --dir outputs/t2i_demo --port 7860
+
+# 3. Live GPU Interactive Studio (generate base trajectories, AI Takeover, & Human Forking)
+code-as-pixels studio --live --backbone flux --dir outputs/studio_session --port 7860
+
+# 4. Export any trajectory tree as a single self-contained offline HTML file
+code-as-pixels export-tree --dir outputs/t2i_demo --out trajectory_demo.html
+```
+
+---
+
 ### Instruction-Guided Image Editing (`code-as-pixels ti2i`)
 
 **Single image edit:**
@@ -262,8 +282,9 @@ code_as_pixels/
 │   ├── backbones/             # White-box flow backbones (FLUX.1-dev, Qwen-Image, SD3.5, FLUX.2-dev)
 │   ├── vlm/                   # Structured VLM client (OpenAI Responses API + hardened Codex CLI) & USD Budget
 │   ├── sandbox/               # AST-validated subprocess runner, region masks, OpenCV semantic masks, NPR style_filters
-│   ├── t2i/                   # T2I ODE/SDE engine, filmstrip rewind, adaptive & multi-proposal strategies, runners
+│   ├── t2i/                   # T2I ODE/SDE engine, filmstrip/adaptive/multi-proposal strategies, trajectory tree
 │   ├── ti2i/                  # TI2I 4-knob single-channel renderer, v1/v2 prompts & schemas, closed-loop runners
+│   ├── studio/                # Interactive Trajectory Tree Studio web UI + zero-dependency HTTP/SSE server
 │   └── utils/                 # Atomic I/O and contact-sheet visualizers
 ├── scripts/
 │   ├── download_models.py     # HuggingFace model downloader helper

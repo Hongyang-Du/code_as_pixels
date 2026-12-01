@@ -1,0 +1,562 @@
+"""Zero-dependency HTTP + SSE server for Code as Pixels Trajectory Studio (Live GPU & Offline modes)."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import queue
+import tempfile
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from ..sandbox.region import change_mask
+from ..t2i.engine import T2IConfig
+from ..t2i.tree import TrajectoryTreeSession, export_standalone_html, import_t2i_trace_to_tree
+from ..utils.io import save_png_atomic, write_json_atomic
+from ..utils.viz import change_heatmap, outline_mask
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def create_builtin_demo_tree(out_dir: str | Path) -> Path:
+    """Create a lightweight illustrative T2I trajectory tree (Base + AI Rewind + AI Polish + Human Branch) for zero-GPU preview."""
+    dst = Path(out_dir)
+    dst.mkdir(parents=True, exist_ok=True)
+    W, H = 512, 512
+
+    def _scene(apples: list[tuple[int, int, tuple[int, int, int]]], mug_col=(66, 126, 204), blur: float = 0.0, spoon: bool = False):
+        img = Image.new("RGB", (W, H), (244, 241, 236))
+        d = ImageDraw.Draw(img)
+        # Soft sunlit wooden table surface
+        d.rectangle([0, 310, W, H], fill=(214, 182, 146))
+        d.line([0, 310, W, 310], fill=(184, 148, 112), width=3)
+        # Blue ceramic mug on the right
+        d.ellipse([306, 336, 444, 376], fill=(182, 152, 118))  # shadow
+        d.rounded_rectangle([318, 200, 428, 355], radius=18, fill=mug_col, outline=(42, 82, 138), width=3)
+        d.arc([412, 232, 458, 316], start=-90, end=90, fill=mug_col, width=12)
+        d.ellipse([318, 188, 428, 214], fill=(228, 236, 246), outline=(42, 82, 138), width=3)
+        if spoon:
+            d.line([444, 342, 488, 322], fill=(176, 182, 190), width=6)
+            d.ellipse([474, 312, 502, 330], fill=(204, 210, 218), outline=(140, 146, 154), width=2)
+        # Apples on the left
+        for cx, cy, col in apples:
+            d.ellipse([cx - 38, cy + 28, cx + 38, cy + 48], fill=(176, 146, 114))
+            d.ellipse([cx - 36, cy - 36, cx + 36, cy + 36], fill=col)
+            d.ellipse([cx - 18, cy - 22, cx - 4, cy - 8], fill=(255, 224, 224))
+            d.line([cx, cy - 34, cx + 5, cy - 48], fill=(104, 72, 48), width=4)
+        if blur > 0:
+            img = img.filter(ImageFilter.GaussianBlur(radius=blur))
+        return np.array(img)
+
+    # b0: Base diffusion only drew 2 red apples (missing the 3rd apple)
+    a_base = [(108, 308, (212, 56, 54)), (198, 316, (198, 48, 48))]
+    # b1 (AI Round 1): Rewinds 25 -> 15 and paints a 3rd apple at (154, 250)
+    a_ai1 = a_base + [(154, 250, (218, 62, 56))]
+    # b2 (AI Round 2): Polishes mug shade to vivid cobalt blue at step 34
+    # b3 (Human Branch): Human steers from b1 step 25 -> "Turn the leftmost apple green and add a silver spoon"
+    a_hum = [(108, 308, (74, 174, 88)), (198, 316, (198, 48, 48)), (154, 250, (218, 62, 56))]
+
+    steps = [15, 25, 34, 42]
+    sigmas = [round(1.0 - k / 50.0, 4) for k in range(51)]
+    blurs = {15: 6.5, 25: 3.5, 34: 1.6, 42: 0.6}
+
+    def _write_branch(bid: str, apples, mug_col, spoon=False, start_k=0):
+        frames = []
+        for k in steps:
+            if k < start_k:
+                continue
+            rel = f"branches/{bid}/step{k:02d}.png"
+            save_png_atomic(_scene(apples, mug_col=mug_col, blur=blurs[k], spoon=spoon), dst / rel)
+            frames.append(dict(step=k, sigma=sigmas[k], preview=rel, full_preview=rel, has_latent=False))
+        final = _scene(apples, mug_col=mug_col, blur=0.0, spoon=spoon)
+        rel_f = f"branches/{bid}/final.png"
+        save_png_atomic(final, dst / rel_f)
+        frames.append(dict(step=50, sigma=0.0, preview=rel_f, full_preview=rel_f, has_latent=False))
+        return frames, final
+
+    f0, fin0 = _write_branch("b0", a_base, (112, 134, 162))
+    f1, fin1 = _write_branch("b1", a_ai1, (112, 134, 162), start_k=15)
+    f2, fin2 = _write_branch("b2", a_ai1, (48, 114, 212), start_k=34)
+    f3, fin3 = _write_branch("b3", a_hum, (112, 134, 162), spoon=True, start_k=25)
+
+    def _artifacts(bid: str, prev_rgb: np.ndarray, draft_rgb: np.ndarray, parent_fin: np.ndarray, child_fin: np.ndarray):
+        mpx = change_mask(draft_rgb, prev_rgb, dilate_px=8)
+        rel_d = f"branches/{bid}/draft.png"
+        rel_m = f"branches/{bid}/mask.png"
+        rel_o = f"branches/{bid}/mask_overlay.png"
+        rel_h = f"branches/{bid}/diff_vs_parent.png"
+        save_png_atomic(draft_rgb, dst / rel_d)
+        save_png_atomic(mpx * 255, dst / rel_m)
+        save_png_atomic(outline_mask(draft_rgb, mpx, color=(0, 185, 110), px=4, gap=8), dst / rel_o)
+        save_png_atomic(change_heatmap(child_fin, parent_fin, gain=3.0), dst / rel_h)
+        return rel_d, rel_m, rel_o, rel_h, round(float(mpx.mean()), 4)
+
+    p0_25 = _scene(a_base, (112, 134, 162), blur=blurs[25])
+    d1 = _scene(a_ai1, (112, 134, 162), blur=blurs[25])
+    b1_d, b1_m, b1_o, b1_h, b1_mf = _artifacts("b1", p0_25, d1, fin0, fin1)
+
+    p1_34 = _scene(a_ai1, (112, 134, 162), blur=blurs[34])
+    d2 = _scene(a_ai1, (48, 114, 212), blur=blurs[34])
+    b2_d, b2_m, b2_o, b2_h, b2_mf = _artifacts("b2", p1_34, d2, fin1, fin2)
+
+    p1_25 = _scene(a_ai1, (112, 134, 162), blur=blurs[25])
+    d3 = _scene(a_hum, (112, 134, 162), blur=blurs[25], spoon=True)
+    b3_d, b3_m, b3_o, b3_h, b3_mf = _artifacts("b3", p1_25, d3, fin1, fin3)
+
+    code_b1 = (
+        "from PIL import ImageDraw\n\n"
+        "def edit_image(img):\n"
+        "    out = img.copy()\n"
+        "    d = ImageDraw.Draw(out)\n"
+        "    # Paint a third red apple stacked cleanly behind the front two\n"
+        "    d.ellipse([118, 214, 190, 286], fill=(218, 62, 56))\n"
+        "    d.line([154, 216, 159, 202], fill=(104, 72, 48), width=4)\n"
+        "    return out\n"
+    )
+    code_b2 = (
+        "import numpy as np\n"
+        "from PIL import Image\n\n"
+        "def edit_image(img):\n"
+        "    arr = np.array(img, dtype=np.float32)\n"
+        "    # Deepen the muted mug into vivid cobalt blue inside its bounding region\n"
+        "    roi = arr[195:360, 312:455]\n"
+        "    mask = (roi[..., 2] > roi[..., 0] + 12)\n"
+        "    roi[mask] = np.clip(roi[mask] * [0.48, 0.86, 1.32], 0, 255)\n"
+        "    return Image.fromarray(arr.astype(np.uint8))\n"
+    )
+    code_b3 = (
+        "import numpy as np\n"
+        "from PIL import Image, ImageDraw\n\n"
+        "def edit_image(img):\n"
+        "    out = img.copy()\n"
+        "    arr = np.array(out)\n"
+        "    # Recolor the leftmost apple from red to crisp green\n"
+        "    yy, xx = np.mgrid[0:arr.shape[0], 0:arr.shape[1]]\n"
+        "    apple = ((xx - 108) ** 2 + (yy - 308) ** 2) <= 37 ** 2\n"
+        "    arr[apple] = np.clip(arr[apple][:, [1, 0, 2]] * [1.15, 0.85, 1.1], 0, 255)\n"
+        "    out = Image.fromarray(arr)\n"
+        "    # Add a small silver spoon beside the mug\n"
+        "    d = ImageDraw.Draw(out)\n"
+        "    d.line([444, 342, 488, 322], fill=(182, 188, 196), width=6)\n"
+        "    d.ellipse([474, 312, 502, 330], fill=(204, 210, 218))\n"
+        "    return out\n"
+    )
+
+    tree = dict(
+        version="1.0",
+        task="t2i",
+        prompt="Three red apples to the left of a bright blue ceramic mug on a wooden table",
+        backbone="flux",
+        height=512,
+        width=512,
+        steps=50,
+        guidance=3.5,
+        seed=42,
+        sigmas=sigmas,
+        interactive_steps=steps,
+        film_steps=steps,
+        root_branch="b0",
+        selected_branch="b2",
+        drafts={},
+        branches={
+            "b0": dict(
+                id="b0",
+                label="Base Diffusion",
+                short_summary="Plain ODE (only 2 apples)",
+                author="base",
+                parent_branch=None,
+                edit_step=None,
+                reentry_step=0,
+                instruction=None,
+                diagnosis="Baseline frozen ODE trajectory without programmatic intervention.",
+                code_plan=None,
+                code=None,
+                draft=None,
+                draft_view=None,
+                mask=None,
+                mask_overlay=None,
+                diff_vs_parent=None,
+                controls=None,
+                nfe=50,
+                seconds=11.4,
+                status="done",
+                frames=f0,
+                final_image="branches/b0/final.png",
+            ),
+            "b1": dict(
+                id="b1",
+                label="AI Round 1",
+                short_summary="Add missing 3rd red apple",
+                author="ai",
+                parent_branch="b0",
+                edit_step=25,
+                edit_sigma=sigmas[25],
+                reentry_step=15,
+                reentry_sigma=sigmas[15],
+                instruction=None,
+                diagnosis="The base generation only rendered 2 red apples instead of 3. Rewinding from step 25 back to step 15 gives diffusion full structural freedom to harmonize a third apple behind the front pair.",
+                code_plan="Paint a shaded red apple silhouette with stem at (154, 250) and re-enter at step 15 with fresh masked noise + 3 SDE steps.",
+                code=code_b1,
+                draft=b1_d,
+                draft_view=b1_d,
+                mask=b1_m,
+                mask_overlay=b1_o,
+                diff_vs_parent=b1_h,
+                controls=dict(eps_mode="fresh", sde_steps=3, eta=0.5, sde_region="mask", mask_frac=b1_mf),
+                nfe=35,
+                seconds=8.2,
+                status="done",
+                frames=f1,
+                final_image="branches/b1/final.png",
+            ),
+            "b2": dict(
+                id="b2",
+                label="AI Round 2",
+                short_summary="Boost mug to vivid blue",
+                author="ai",
+                parent_branch="b1",
+                edit_step=34,
+                edit_sigma=sigmas[34],
+                reentry_step=34,
+                reentry_sigma=sigmas[34],
+                instruction=None,
+                diagnosis="Count is now exact (3 red apples), but the mug looks muted slate-gray rather than bright blue. An in-place localized color boost at step 34 preserves geometry while saturating the glaze.",
+                code_plan="Shift chroma inside the mug region toward vivid cobalt blue and re-enter in-place with reuse noise.",
+                code=code_b2,
+                draft=b2_d,
+                draft_view=b2_d,
+                mask=b2_m,
+                mask_overlay=b2_o,
+                diff_vs_parent=b2_h,
+                controls=dict(eps_mode="reuse", sde_steps=0, eta=0.0, sde_region="mask", mask_frac=b2_mf),
+                nfe=16,
+                seconds=3.9,
+                status="done",
+                ai_accepted=True,
+                winner=True,
+                frames=f2,
+                final_image="branches/b2/final.png",
+            ),
+            "b3": dict(
+                id="b3",
+                label="Human Branch 1",
+                short_summary="Green left apple + silver spoon",
+                author="human",
+                parent_branch="b1",
+                edit_step=25,
+                edit_sigma=sigmas[25],
+                reentry_step=25,
+                reentry_sigma=sigmas[25],
+                instruction="Make the leftmost apple crisp green and place a small silver spoon beside the mug.",
+                diagnosis="Forked from AI Round 1 at step 25 per human instruction: hue-shifted the left apple to green and sketched a metallic spoon silhouette to the right of the mug.",
+                code_plan="Apply localized circular hue shift on the left apple and draw a silver spoon at (444..502, 312..342).",
+                code=code_b3,
+                draft=b3_d,
+                draft_view=b3_d,
+                mask=b3_m,
+                mask_overlay=b3_o,
+                diff_vs_parent=b3_h,
+                controls=dict(eps_mode="fresh", sde_steps=2, eta=0.4, sde_region="mask", mask_frac=b3_mf),
+                nfe=25,
+                seconds=5.8,
+                status="done",
+                frames=f3,
+                final_image="branches/b3/final.png",
+            ),
+        },
+        updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    )
+    write_json_atomic(tree, dst / "tree.json")
+    return dst
+
+
+class StudioServer:
+    """State holder for live/offline Studio HTTP server."""
+
+    def __init__(
+        self,
+        session_dir: Path,
+        live: bool = False,
+        cfg: T2IConfig | None = None,
+        backbone=None,
+    ):
+        self.live = live
+        self.session_dir = Path(session_dir)
+        self.session_dir.mkdir(parents=True, exist_ok=True)
+        self.cfg = cfg or T2IConfig()
+
+        # Auto-convert a plain CLI `trace.json` folder into `tree.json` when opening offline
+        if not (self.session_dir / "tree.json").exists() and (self.session_dir / "trace.json").exists():
+            import_t2i_trace_to_tree(self.session_dir, self.session_dir)
+
+        self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=backbone)
+        self._job_lock = threading.Lock()
+        self._busy = False
+        self._last_status: dict = {"event": "idle", "message": "Ready"}
+        self._listeners: list[queue.Queue] = []
+
+    def broadcast(self, payload: dict) -> None:
+        self._last_status = payload
+        for q in list(self._listeners):
+            try:
+                q.put_nowait(payload)
+            except queue.Full:
+                pass
+
+    def subscribe(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=128)
+        self._listeners.append(q)
+        return q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        if q in self._listeners:
+            self._listeners.remove(q)
+
+    def state_payload(self) -> dict:
+        return dict(
+            live=self.live,
+            busy=self._busy,
+            status=self._last_status,
+            config=dict(
+                backbone=self.cfg.backbone,
+                vlm_backend=self.cfg.vlm_backend,
+                vlm_model=self.cfg.vlm_model,
+                seed=self.cfg.seed,
+            ),
+            tree=self.session.tree,
+        )
+
+    def load_demo(self) -> dict:
+        create_builtin_demo_tree(self.session_dir)
+        self.session.tree = json.loads((self.session_dir / "tree.json").read_text())
+        self.broadcast({"event": "tree_updated", "message": "Loaded interactive demo tree"})
+        return self.state_payload()
+
+    def run_background(self, label: str, fn) -> None:
+        with self._job_lock:
+            if self._busy:
+                raise RuntimeError("A generation job is already running. Please wait for it to finish.")
+            self._busy = True
+
+        def _worker():
+            try:
+                self.broadcast({"event": "job_start", "message": label})
+                fn(self.broadcast)
+                self.broadcast({"event": "job_done", "message": "Complete", "tree": self.session.tree})
+            except Exception as e:
+                self.broadcast({"event": "job_error", "message": str(e)})
+            finally:
+                with self._job_lock:
+                    self._busy = False
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+
+def _make_handler(studio: StudioServer):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send_json(self, obj: dict, status: int = HTTPStatus.OK):
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_file(self, path: Path, content_type: str | None = None, download_name: str | None = None):
+            if not path.exists() or not path.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+                return
+            data = path.read_bytes()
+            ctype = content_type or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            if download_name:
+                self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _read_json(self) -> dict:
+            n = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(n) if n > 0 else b"{}"
+            return json.loads(raw.decode("utf-8"))
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            p = parsed.path
+
+            if p in ("/", "/index.html"):
+                return self._send_file(STATIC_DIR / "index.html", "text/html; charset=utf-8")
+            if p in ("/styles.css", "/app.js"):
+                return self._send_file(STATIC_DIR / p.lstrip("/"))
+            if p == "/api/state":
+                return self._send_json(studio.state_payload())
+            if p == "/api/events":
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                q = studio.subscribe()
+                try:
+                    self.wfile.write(f"data: {json.dumps(studio._last_status)}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    while True:
+                        try:
+                            msg = q.get(timeout=20.0)
+                            self.wfile.write(f"data: {json.dumps(msg)}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                        except queue.Empty:
+                            self.wfile.write(b": keepalive\n\n")
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    studio.unsubscribe(q)
+                return
+            if p == "/api/export-html":
+                if not (studio.session_dir / "tree.json").exists():
+                    return self._send_json({"error": "No tree to export yet."}, status=400)
+                with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as tf:
+                    out_p = Path(tf.name)
+                try:
+                    export_standalone_html(studio.session_dir, out_p)
+                    return self._send_file(out_p, "text/html; charset=utf-8", download_name="code_as_pixels_tree.html")
+                finally:
+                    out_p.unlink(missing_ok=True)
+            if p.startswith("/media/"):
+                rel = p[len("/media/") :].lstrip("/")
+                target = (studio.session_dir / rel).resolve()
+                if not str(target).startswith(str(studio.session_dir.resolve())):
+                    return self.send_error(HTTPStatus.FORBIDDEN)
+                return self._send_file(target)
+
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+        def do_POST(self):
+            parsed = urlparse(self.path)
+            p = parsed.path
+            try:
+                body = self._read_json()
+            except Exception as e:
+                return self._send_json({"error": f"Invalid JSON: {e}"}, status=400)
+
+            if p == "/api/demo":
+                return self._send_json(studio.load_demo())
+
+            if p == "/api/select":
+                bid = body.get("branch_id")
+                if bid in studio.session.tree.get("branches", {}):
+                    studio.session.tree["selected_branch"] = bid
+                    studio.session.save()
+                return self._send_json(studio.state_payload())
+
+            if not studio.live:
+                return self._send_json(
+                    {"error": "Studio is running in Offline Explorer mode. Restart with `--live` on a GPU machine to run generation."},
+                    status=400,
+                )
+
+            try:
+                if p == "/api/generate-base":
+                    prompt = str(body.get("prompt", "")).strip()
+                    if not prompt:
+                        return self._send_json({"error": "Prompt cannot be empty."}, status=400)
+                    seed = int(body.get("seed", studio.cfg.seed))
+                    studio.run_background(
+                        "Generating base diffusion trajectory...",
+                        lambda cb: studio.session.generate_base(prompt, seed=seed, progress=cb),
+                    )
+                    return self._send_json({"ok": True})
+
+                if p == "/api/ai-takeover":
+                    branch_id = body.get("branch_id") or None
+                    strategy = body.get("strategy", "filmstrip")
+                    rounds = int(body.get("rounds", 2))
+                    studio.run_background(
+                        f"AI taking over ({strategy})...",
+                        lambda cb: studio.session.ai_takeover(branch_id=branch_id, strategy=strategy, rounds=rounds, progress=cb),
+                    )
+                    return self._send_json({"ok": True})
+
+                if p == "/api/human-draft":
+                    parent_branch = str(body["parent_branch"])
+                    edit_step = int(body["edit_step"])
+                    instruction = str(body.get("instruction", "")).strip()
+                    if not instruction:
+                        return self._send_json({"error": "Please enter an instruction."}, status=400)
+                    draft = studio.session.human_draft(parent_branch, edit_step, instruction, progress=studio.broadcast)
+                    return self._send_json({"draft": draft, "tree": studio.session.tree})
+
+                if p == "/api/human-rerun-code":
+                    draft_id = str(body["draft_id"])
+                    code = str(body["code"])
+                    draft = studio.session.human_rerun_code(draft_id, code)
+                    return self._send_json({"draft": draft, "tree": studio.session.tree})
+
+                if p == "/api/human-fork":
+                    parent_branch = str(body["parent_branch"])
+                    edit_step = int(body["edit_step"])
+                    instruction = str(body.get("instruction", "")).strip()
+                    studio.run_background(
+                        f"Forking branch at step {edit_step}...",
+                        lambda cb: studio.session.human_fork_denoise(
+                            parent_branch=parent_branch,
+                            edit_step=edit_step,
+                            instruction=instruction,
+                            draft_id=body.get("draft_id"),
+                            code_override=body.get("code"),
+                            reentry_step=body.get("reentry_step"),
+                            eps_mode=body.get("eps_mode"),
+                            sde_steps=body.get("sde_steps"),
+                            eta=body.get("eta"),
+                            sde_region=body.get("sde_region"),
+                            progress=cb,
+                        ),
+                    )
+                    return self._send_json({"ok": True})
+
+                self.send_error(HTTPStatus.NOT_FOUND)
+            except Exception as e:
+                return self._send_json({"error": str(e)}, status=400)
+
+    return Handler
+
+
+def serve_studio(
+    session_dir: str | Path,
+    host: str = "127.0.0.1",
+    port: int = 7860,
+    live: bool = False,
+    cfg: T2IConfig | None = None,
+    demo: bool = False,
+) -> None:
+    """Start the Code as Pixels Trajectory Studio web server."""
+    sdir = Path(session_dir)
+    if demo or (not live and not (sdir / "tree.json").exists() and not (sdir / "trace.json").exists()):
+        create_builtin_demo_tree(sdir)
+
+    studio = StudioServer(sdir, live=live, cfg=cfg)
+    httpd = ThreadingHTTPServer((host, int(port)), _make_handler(studio))
+    mode_label = f"LIVE GPU ({studio.cfg.backbone})" if live else "OFFLINE EXPLORER"
+    print(f"\n  Code as Pixels — Trajectory Studio [{mode_label}]", flush=True)
+    print(f"  Session: {sdir.resolve()}", flush=True)
+    print(f"  Open:    http://{host}:{port}\n", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down Trajectory Studio.", flush=True)
+    finally:
+        httpd.server_close()
