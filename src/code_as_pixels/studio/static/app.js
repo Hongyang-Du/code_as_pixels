@@ -41,14 +41,20 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
-// `w` asks the server for a JPEG no wider than that; without it you get the original file.
+// `w` asks the server for a WebP/JPEG no wider than that; without it you get the original file.
 function mediaUrl(rel, w) {
   if (!rel) return "";
   if (rel.startsWith("data:") || rel.startsWith("http")) return rel;
-  const q = w ? `?w=${w}` : "";
-  if (rel.startsWith("/")) return rel.startsWith("/media") && !rel.includes("?") ? rel + q : rel;
-  if (state.activeCase) return `/media-case/${encodeURIComponent(state.activeCase)}/${rel}${q}`;
-  return `/media/${rel}${q}`;
+  const ver = state.tree && state.tree.updated_at ? state.tree.updated_at : "";
+  const appendQ = (url) => {
+    const params = [];
+    if (w && !/[?&]w=/.test(url)) params.push(`w=${w}`);
+    if (ver && !/[?&]v=/.test(url)) params.push(`v=${encodeURIComponent(ver)}`);
+    return params.length ? `${url}${url.includes("?") ? "&" : "?"}${params.join("&")}` : url;
+  };
+  if (rel.startsWith("/")) return rel.startsWith("/media") ? appendQ(rel) : rel;
+  if (state.activeCase) return appendQ(`/media-case/${encodeURIComponent(state.activeCase)}/${rel}`);
+  return appendQ(`/media/${rel}`);
 }
 
 const THUMB_W = 144;

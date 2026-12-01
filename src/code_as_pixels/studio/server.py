@@ -406,7 +406,7 @@ class StudioServer:
                 tr = json.loads(tp.read_text())
                 bs = tr.get("branches", {})
                 sel = bs.get(tr.get("selected_branch")) or bs.get(tr.get("root_branch"))
-                thumb = f"/media-case/{cid}/{sel['final_image']}" if (sel and sel.get("final_image")) else ""
+                thumb = f"/media-case/{cid}/{sel['final_image']}?v={mt // 1_000_000_000}" if (sel and sel.get("final_image")) else ""
                 item = dict(
                     id=cid,
                     task=tr.get("task", "t2i"),
