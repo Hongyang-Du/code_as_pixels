@@ -205,3 +205,62 @@ def test_multi_case_gallery_switching_and_export():
         out_html = export_standalone_html(gdir, Path(td) / "gallery.html")
         txt = out_html.read_text()
         assert "window.__CAP_STATIC_GALLERY__" in txt and "case02" in txt
+
+
+def test_import_ti2i_trace_and_dual_task_gallery():
+    from code_as_pixels.t2i.tree import import_ti2i_trace_to_tree
+
+    with tempfile.TemporaryDirectory() as td:
+        gdir = Path(td) / "gallery"
+        create_builtin_demo_tree(gdir / "t2i_case01")
+
+        # Synthesize a minimal 2-round TI2I trace (Round 1 from source, Round 2 chained on Round 1)
+        src_ti2i = Path(td) / "ti2i_raw"
+        (src_ti2i / "round1").mkdir(parents=True)
+        (src_ti2i / "round2").mkdir(parents=True)
+        img_a = np.full((64, 64, 3), 120, dtype=np.uint8)
+        img_b = np.full((64, 64, 3), 180, dtype=np.uint8)
+        mask = np.full((64, 64), 255, dtype=np.uint8)
+        Image.fromarray(img_a).save(src_ti2i / "source.png")
+        for rdir in (src_ti2i / "round1", src_ti2i / "round2"):
+            Image.fromarray(img_b).save(rdir / "draft.png")
+            Image.fromarray(mask).save(rdir / "mask.png")
+            Image.fromarray(img_b).save(rdir / "output.png")
+            (rdir / "edit_image.py").write_text("def edit_image(img):\n    return img\n")
+        (src_ti2i / "trace.json").write_text(
+            json.dumps(
+                {
+                    "task": "color_alter",
+                    "instruction": "Turn the object bright blue",
+                    "backbone": "flux",
+                    "resolution": [64, 64],
+                    "selected_round": 2,
+                    "rounds": [
+                        {
+                            "round": 1,
+                            "action_taken": "INIT_PLAN",
+                            "config": {"mode": "unified_lambda", "start_step": 12, "lam": 0.25, "tar_cfg": 5.5},
+                            "nfe": 16,
+                            "mask_fraction": 0.5,
+                        },
+                        {
+                            "round": 2,
+                            "action_taken": "CHAIN_CODE_ON_OUTPUT",
+                            "config": {"mode": "code_only", "start_step": 12, "lam": 0.25, "tar_cfg": 5.5},
+                            "nfe": 0,
+                            "mask_fraction": 0.5,
+                        },
+                    ],
+                }
+            )
+        )
+
+        import_ti2i_trace_to_tree(src_ti2i, gdir / "ti2i_case01")
+        studio = StudioServer(gdir, live=False)
+        st = studio.state_payload()
+        tasks = {c["id"]: c["task"] for c in st["cases"]}
+        assert tasks == {"t2i_case01": "t2i", "ti2i_case01": "ti2i"}
+        st_ti2i = studio.switch_case("ti2i_case01")
+        assert st_ti2i["tree"]["task"] == "ti2i"
+        assert st_ti2i["tree"]["branches"]["b2"]["parent_branch"] == "b1"
+        assert st_ti2i["tree"]["branches"]["b2"]["winner"] is True

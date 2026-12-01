@@ -11,6 +11,10 @@
 
 <nav class="nav">
   <span class="nav-title">Code as Pixels</span>
+  <div class="fseg nav-seg" id="taskSeg" role="tablist" aria-label="Task" hidden>
+    <button type="button" role="tab" data-task="t2i" aria-pressed="true">T2I</button>
+    <button type="button" role="tab" data-task="ti2i" aria-pressed="false">TI2I</button>
+  </div>
   <button id="demoBtn" class="pill out" type="button" hidden>Demo</button>
   <a id="exportBtn" class="pill out" href="/api/export-html" download="code_as_pixels_tree.html" hidden>Export</a>
 </nav>

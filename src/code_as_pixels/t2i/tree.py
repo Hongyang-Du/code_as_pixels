@@ -1172,6 +1172,195 @@ def import_t2i_trace_to_tree(case_dir: str | Path, out_dir: str | Path) -> Path:
     return out_tree
 
 
+def import_ti2i_trace_to_tree(trace_dir: str | Path, out_dir: str | Path) -> Path:
+    """Import an existing TI2I case folder (`trace.json`, `source.png`, `roundK/...`) into a `tree.json` session."""
+    src = Path(trace_dir)
+    dst = Path(out_dir)
+    dst.mkdir(parents=True, exist_ok=True)
+    trace = json.loads((src / "trace.json").read_text())
+
+    def _copy_if(src_p: Path, rel_dst: str) -> str | None:
+        if not src_p.exists():
+            return None
+        target = dst / rel_dst
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if src_p.resolve() != target.resolve():
+            shutil.copy2(src_p, target)
+        return rel_dst
+
+    res = trace.get("resolution") or [1024, 1024]
+    H, W = (int(res[0]), int(res[1])) if isinstance(res, list) and len(res) == 2 else (1024, 1024)
+    backbone = str(trace.get("backbone") or ("qwen" if "qwen" in str(src).lower() else "flux"))
+    T = 40 if backbone == "qwen" else 28
+    sigmas = [round(1.0 - k / T, 4) for k in range(T + 1)]
+
+    rel_src = _copy_if(src / "source.png", "branches/b0/final.png")
+    if rel_src is None:
+        raise FileNotFoundError(f"No source.png found in TI2I trace dir {src}")
+
+    branches: dict[str, dict] = {}
+    branches["b0"] = dict(
+        id="b0",
+        label="Source Image",
+        short_summary="Original input image",
+        author="source",
+        parent_branch=None,
+        edit_step=None,
+        reentry_step=0,
+        instruction=None,
+        diagnosis="Original unedited input photo.",
+        code_plan=None,
+        code=None,
+        draft=None,
+        draft_view=None,
+        mask=None,
+        mask_overlay=None,
+        diff_vs_parent=None,
+        controls=None,
+        nfe=0,
+        seconds=0.0,
+        status="done",
+        frames=[
+            dict(step=0, sigma=1.0, preview=rel_src, full_preview=rel_src, has_latent=False),
+            dict(step=T, sigma=0.0, preview=rel_src, full_preview=rel_src, has_latent=False),
+        ],
+        final_image=rel_src,
+    )
+
+    rounds = trace.get("rounds") or []
+    sel_round = int(trace.get("selected_round") or (len(rounds) if rounds else 0))
+    selected = "b0"
+    prev_bid = "b0"
+
+    for rinfo in rounds:
+        rnd = int(rinfo.get("round", len(branches)))
+        rdir = src / f"round{rnd}"
+        if not rdir.exists():
+            continue
+        bid = f"b{rnd}"
+        action = str(rinfo.get("action_taken", "INIT_PLAN"))
+        parent_id = prev_bid if ("CHAIN" in action.upper() and prev_bid in branches) else "b0"
+
+        cfg_d = rinfo.get("config") or {}
+        if not cfg_d and (rdir / "config.json").exists():
+            cfg_d = json.loads((rdir / "config.json").read_text())
+        mode = str(cfg_d.get("mode", "unified_lambda"))
+        lam = float(cfg_d.get("lam", 0.3))
+        start_step = int(cfg_d.get("start_step", T // 3))
+        tar_cfg = float(cfg_d.get("tar_cfg", 5.5))
+        # Position fork cleanly along the [0..T] rail
+        if mode == "code_only":
+            edit_step = max(2, T - 4)
+        else:
+            edit_step = max(2, min(T - 4, start_step))
+
+        rel_draft = _copy_if(rdir / "draft.png", f"branches/{bid}/draft.png")
+        rel_mask = _copy_if(rdir / "mask.png", f"branches/{bid}/mask.png")
+        rel_final = _copy_if(rdir / "output.png", f"branches/{bid}/final.png")
+        if rel_final is None:
+            continue
+
+        rel_overlay = None
+        if rel_draft and rel_mask:
+            d_arr = np.array(load_rgb(dst / rel_draft))
+            m_im = Image.open(dst / rel_mask).convert("L")
+            if m_im.size != (d_arr.shape[1], d_arr.shape[0]):
+                m_im = m_im.resize((d_arr.shape[1], d_arr.shape[0]), Image.Resampling.NEAREST)
+            m_arr = (np.array(m_im) > 127).astype(np.uint8)
+            rel_overlay = f"branches/{bid}/mask_overlay.png"
+            save_png_atomic(outline_mask(d_arr, m_arr, color=(0, 185, 110), px=4, gap=8), dst / rel_overlay)
+
+        rel_diff = None
+        parent_fin_rel = branches[parent_id]["final_image"]
+        if rel_final and parent_fin_rel:
+            a = np.array(load_rgb(dst / rel_final))
+            b_im = load_rgb(dst / parent_fin_rel)
+            if b_im.size != (a.shape[1], a.shape[0]):
+                b_im = b_im.resize((a.shape[1], a.shape[0]), Image.Resampling.LANCZOS)
+            rel_diff = f"branches/{bid}/diff_vs_parent.png"
+            save_png_atomic(change_heatmap(a, np.array(b_im), gain=3.0), dst / rel_diff)
+
+        code_text = ""
+        if (rdir / "edit_image.py").exists():
+            code_text = (rdir / "edit_image.py").read_text()
+        elif isinstance(rinfo.get("code"), str):
+            code_text = rinfo["code"]
+
+        review = rinfo.get("review") or {}
+        diag = str(review.get("diagnosis", "")).strip() or str(trace.get("final_reason", "")).strip()
+        mode_tag = "code_only" if mode == "code_only" else f"{mode} · λ={lam:.2f} · s{start_step}"
+        chain_tag = "Chain on R" + str(rnd - 1) if parent_id != "b0" else f"Round {rnd}"
+        short_summary = f"{chain_tag} ({mode_tag})"
+
+        is_win = rnd == sel_round
+        branches[bid] = dict(
+            id=bid,
+            label=f"Round {rnd}",
+            short_summary=short_summary,
+            author="ai",
+            parent_branch=parent_id,
+            edit_step=edit_step,
+            edit_sigma=sigmas[edit_step],
+            reentry_step=edit_step,
+            reentry_sigma=sigmas[edit_step],
+            instruction=str(trace.get("instruction", "")),
+            diagnosis=diag,
+            code_plan=action,
+            code=code_text,
+            draft=rel_draft,
+            draft_view=rel_draft,
+            mask=rel_mask,
+            mask_overlay=rel_overlay,
+            diff_vs_parent=rel_diff,
+            controls=dict(
+                mode=mode,
+                start_step=start_step,
+                lam=lam,
+                tar_cfg=tar_cfg,
+                mask_frac=round(float(rinfo.get("mask_fraction", 0.0)), 4),
+            ),
+            nfe=int(rinfo.get("nfe", 0) or 0),
+            seconds=round(float(rinfo.get("render_seconds", 0.0) or 0.0), 2),
+            status="done",
+            winner=True if is_win else None,
+            frames=[
+                dict(step=T, sigma=0.0, preview=rel_final, full_preview=rel_final, has_latent=False),
+            ],
+            final_image=rel_final,
+        )
+        prev_bid = bid
+        if is_win:
+            selected = bid
+
+    if selected == "b0" and len(branches) > 1:
+        selected = f"b{len(branches) - 1}"
+        branches[selected]["winner"] = True
+
+    tree = dict(
+        version="1.0",
+        task="ti2i",
+        category=str(trace.get("task", "")),
+        prompt=str(trace.get("instruction", "")),
+        backbone=backbone,
+        height=H,
+        width=W,
+        steps=T,
+        guidance=3.5,
+        seed=42,
+        sigmas=sigmas,
+        interactive_steps=[0, T],
+        film_steps=[0, T],
+        root_branch="b0",
+        selected_branch=selected,
+        branches=branches,
+        drafts={},
+        updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    )
+    out_tree = dst / "tree.json"
+    write_json_atomic(tree, out_tree)
+    return out_tree
+
+
 # ---------------------------------------------------------------------------
 # Standalone Self-Contained HTML Exporter (Zero-Server Offline & Blog Widget)
 # ---------------------------------------------------------------------------

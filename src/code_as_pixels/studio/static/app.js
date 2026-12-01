@@ -4,6 +4,8 @@ const state = {
   live: false,
   busy: false,
   config: {},
+  task: "t2i", // t2i | ti2i
+  lastCaseByTask: {},
   cases: [],
   activeCase: null,
   staticGallery: null,
@@ -14,6 +16,10 @@ const state = {
   view: "final", // final | draft | mask | heat
   strategy: "filmstrip",
 };
+
+function isTi2i() {
+  return (state.tree && state.tree.task === "ti2i") || state.task === "ti2i";
+}
 
 // What is on screen right now: tree geometry, the lit path, and where the playhead is.
 const view = { L: null, chain: null, u: 0, stop: null, hover: null, playing: false, key: "", pendingSelect: null, sweep: false };
@@ -185,11 +191,16 @@ function layout(tree, W) {
 
   const list = orderedBranches(tree);
   const lanes = {};
+  const ti2i = tree.task === "ti2i";
   list.forEach((b, i) => {
     const root = !(b.parent_branch && tree.branches[b.parent_branch]);
     const start = root ? 0 : Number(b.reentry_step ?? b.edit_step ?? 0);
-    const startSrc = root ? noiseUrl(tree.seed) : mediaUrl(b.draft_view || b.draft || "", FRAME_W);
-    const startThumb = root ? startSrc : mediaUrl(b.draft_view || b.draft || "", THUMB_W);
+    const startSrc = root
+      ? (ti2i ? mediaUrl(b.final_image || "", FULL_W) : noiseUrl(tree.seed))
+      : mediaUrl(b.draft_view || b.draft || "", FRAME_W);
+    const startThumb = root
+      ? (ti2i ? mediaUrl(b.final_image || "", THUMB_W) : startSrc)
+      : mediaUrl(b.draft_view || b.draft || "", THUMB_W);
     const hasStart = Boolean(startSrc);
     const xs = x(start);
     const keys = (b.frames || [])
@@ -305,7 +316,14 @@ function showStage(src) {
 function present(item) {
   if (!item) return;
   showStage(item.src);
-  $("readout").innerHTML = item.kind === "draft" ? "Code" : `<span>Step</span>${item.step}`;
+  if (isTi2i()) {
+    if (item.kind === "noise") $("readout").textContent = "Source";
+    else if (item.kind === "draft") $("readout").textContent = "Code";
+    else if (item.kind === "final") $("readout").textContent = item.bid === (state.tree && state.tree.root_branch) ? "Source" : "Result";
+    else $("readout").innerHTML = `<span>Step</span>${item.step}`;
+  } else {
+    $("readout").innerHTML = item.kind === "draft" ? "Code" : `<span>Step</span>${item.step}`;
+  }
 }
 
 /* ---------- Tree rendering ---------- */
@@ -598,8 +616,10 @@ function setForkTarget(hit) {
 
 function renderHero() {
   const tree = state.tree;
+  const ti2i = isTi2i();
   const title = $("heroTitle");
   const text = hasTree() && tree.prompt ? tree.prompt : "Code as Pixels";
+  $("heroEyebrow").textContent = ti2i ? "Edit Instruction" : "Prompt";
   $("heroEyebrow").hidden = text === "Code as Pixels";
   if (title.textContent !== text) {
     title.textContent = text;
@@ -609,21 +629,30 @@ function renderHero() {
     }
   }
 
+  const hasT2i = state.cases.some((c) => (c.task || "t2i") === "t2i");
+  const hasTi2i = state.cases.some((c) => (c.task || "t2i") === "ti2i");
+  const seg = $("taskSeg");
+  if (seg) {
+    seg.hidden = !(hasT2i && hasTi2i);
+    for (const btn of seg.children) btn.setAttribute("aria-pressed", String(btn.dataset.task === state.task));
+  }
+
+  const shownCases = (hasT2i && hasTi2i) ? state.cases.filter((c) => (c.task || "t2i") === state.task) : state.cases;
   const tray = $("cases");
-  tray.hidden = state.cases.length < 2;
+  tray.hidden = shownCases.length < 2;
   if (!tray.hidden) {
-    const sig = state.cases.map((c) => c.id).join("|");
+    const sig = shownCases.map((c) => c.id).join("|");
     if (tray.dataset.sig !== sig) {
       tray.dataset.sig = sig;
-      tray.innerHTML = state.cases
-        .map((c) => `<button class="case" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span></button>`)
+      tray.innerHTML = shownCases
+        .map((c) => `<button class="case" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span></button>`)
         .join("");
     }
     for (const btn of tray.children) btn.setAttribute("aria-pressed", String(btn.dataset.case === state.activeCase));
   }
 
-  $("composer").hidden = !state.live;
-  if (state.live && hasTree() && tree.prompt && !$("promptInput").value) $("promptInput").value = tree.prompt;
+  $("composer").hidden = !state.live || ti2i;
+  if (state.live && !ti2i && hasTree() && tree.prompt && !$("promptInput").value) $("promptInput").value = tree.prompt;
   const canDemo = !IS_STATIC && !state.live && state.cases.length === 0;
   $("heroDemoBtn").hidden = !canDemo || hasTree();
   $("demoBtn").hidden = !canDemo || !hasTree();
@@ -800,9 +829,10 @@ function stepLightbox(d) {
 /* ---------- Live controls ---------- */
 
 function renderControls() {
-  $("dock").hidden = !state.live;
+  const showDock = state.live && !isTi2i();
+  $("dock").hidden = !showDock;
   $("stageBar").hidden = !state.busy;
-  if (!state.live) return;
+  if (!showDock) return;
   const off = state.busy;
   const ft = state.forkTarget;
   $("genBaseBtn").disabled = off;
@@ -867,6 +897,8 @@ function applyPayload(payload) {
   if (Array.isArray(payload.cases)) state.cases = payload.cases;
   if (payload.active_case !== undefined) state.activeCase = payload.active_case;
   state.tree = payload.tree;
+  if (state.tree && state.tree.task) state.task = state.tree.task;
+  if (state.activeCase) state.lastCaseByTask[state.task] = state.activeCase;
 
   const tree = state.tree;
   const ok = hasTree();
@@ -1023,6 +1055,20 @@ function bindUI() {
     const btn = e.target.closest("[data-case]");
     if (btn) switchCase(btn.dataset.case);
   });
+  if ($("taskSeg")) {
+    $("taskSeg").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-task]");
+      if (!btn || state.busy) return;
+      const nextTask = btn.dataset.task;
+      if (nextTask === state.task) return;
+      state.task = nextTask;
+      const list = state.cases.filter((c) => (c.task || "t2i") === nextTask);
+      const preferred = state.lastCaseByTask[nextTask];
+      const target = list.find((c) => c.id === preferred) || list[0];
+      if (target) switchCase(target.id);
+      else renderHero();
+    });
+  }
   $("viewSeg").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn || btn.disabled) return;
@@ -1136,7 +1182,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const tr = state.staticGallery[id];
       const bs = tr.branches || {};
       const sel = bs[tr.selected_branch] || bs[tr.root_branch];
-      return { id, prompt: tr.prompt || id, backbone: tr.backbone || "flux", n_branches: Object.keys(bs).length, thumb: sel ? sel.final_image || "" : "" };
+      return { id, task: tr.task || "t2i", category: tr.category || "", prompt: tr.prompt || id, backbone: tr.backbone || "flux", n_branches: Object.keys(bs).length, thumb: sel ? sel.final_image || "" : "" };
     });
     applyPayload({ live: false, busy: false, config: {}, active_case: ids[0], cases, tree: state.staticGallery[ids[0]] });
   } else if (window.__CAP_STATIC_TREE__) {

@@ -43,6 +43,8 @@ img{display:block;max-width:100%}
 .bar input::placeholder{color:var(--ink2);opacity:1}
 .fseg{display:inline-flex;gap:2px;padding:4px;border-radius:999px;background:var(--fill)}
 .fseg button{min-height:40px;padding:0 18px;border:0;border-radius:999px;background:none;font:600 14px/1 var(--text);letter-spacing:-.005em;color:var(--ink);white-space:nowrap;transition:background-color .25s var(--ease),box-shadow .25s var(--ease)}
+.fseg.nav-seg{padding:3px}
+.fseg.nav-seg button{min-height:30px;padding:0 14px;font-size:13px}
 .fseg button[aria-pressed=true]{background:var(--page);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 
 /* ---------- hero: the prompt is the headline ---------- */

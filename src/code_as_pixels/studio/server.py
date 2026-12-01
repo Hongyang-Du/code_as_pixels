@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from ..sandbox.region import change_mask
 from ..t2i.engine import T2IConfig
-from ..t2i.tree import TrajectoryTreeSession, export_standalone_html, import_t2i_trace_to_tree
+from ..t2i.tree import TrajectoryTreeSession, export_standalone_html, import_t2i_trace_to_tree, import_ti2i_trace_to_tree
 from ..utils.io import save_png_atomic, write_json_atomic
 from ..utils.viz import change_heatmap, outline_mask
 
@@ -351,7 +351,11 @@ class StudioServer:
         else:
             self.session_dir = self.root_dir
             if not (self.session_dir / "tree.json").exists() and (self.session_dir / "trace.json").exists():
-                import_t2i_trace_to_tree(self.session_dir, self.session_dir)
+                tr_raw = json.loads((self.session_dir / "trace.json").read_text())
+                if "rounds" in tr_raw and (self.session_dir / "source.png").exists():
+                    import_ti2i_trace_to_tree(self.session_dir, self.session_dir)
+                else:
+                    import_t2i_trace_to_tree(self.session_dir, self.session_dir)
 
         self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=self._shared_backbone)
         self._job_lock = threading.Lock()
@@ -367,7 +371,11 @@ class StudioServer:
             if not sub.is_dir():
                 continue
             if not (sub / "tree.json").exists() and (sub / "trace.json").exists():
-                import_t2i_trace_to_tree(sub, sub)
+                tr_raw = json.loads((sub / "trace.json").read_text())
+                if "rounds" in tr_raw and (sub / "source.png").exists():
+                    import_ti2i_trace_to_tree(sub, sub)
+                else:
+                    import_t2i_trace_to_tree(sub, sub)
             if (sub / "tree.json").exists():
                 found[sub.name] = sub
         self.case_dirs = found
@@ -401,6 +409,8 @@ class StudioServer:
                 thumb = f"/media-case/{cid}/{sel['final_image']}" if (sel and sel.get("final_image")) else ""
                 item = dict(
                     id=cid,
+                    task=tr.get("task", "t2i"),
+                    category=tr.get("category", ""),
                     prompt=tr.get("prompt", cid),
                     backbone=tr.get("backbone", "flux"),
                     n_branches=len(bs),
