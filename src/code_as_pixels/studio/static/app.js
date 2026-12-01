@@ -5,6 +5,7 @@ const state = {
   busy: false,
   config: {},
   task: "t2i", // t2i | ti2i
+  bbFilter: "all", // all | flux | qwen
   lastCaseByTask: {},
   cases: [],
   activeCase: null,
@@ -19,6 +20,22 @@ const state = {
 
 function isTi2i() {
   return (state.tree && state.tree.task === "ti2i") || state.task === "ti2i";
+}
+
+function backboneLabel(bb) {
+  const k = String(bb || "flux").toLowerCase();
+  if (k === "qwen") return "Qwen-Image";
+  if (k === "flux") return "FLUX.1-dev";
+  if (k === "flux2") return "FLUX.2-dev";
+  if (k === "sd35") return "SD3.5-M";
+  return k.toUpperCase();
+}
+
+function backboneShort(bb) {
+  const k = String(bb || "flux").toLowerCase();
+  if (k === "qwen") return { text: "Qwen", cls: "bb-qwen" };
+  if (k === "flux" || k === "flux2") return { text: "FLUX", cls: "bb-flux" };
+  return { text: k.toUpperCase(), cls: "bb-other" };
 }
 
 // What is on screen right now: tree geometry, the lit path, and where the playhead is.
@@ -180,6 +197,7 @@ function linkGeom(x1, y1, d) {
 }
 
 function layout(tree, W) {
+  if (tree.task === "ti2i") return layoutEdit(tree, W);
   const T = tree.steps || 50;
   const sig = Array.isArray(tree.sigmas) && tree.sigmas.length > T && tree.sigmas[0] > 0 ? tree.sigmas : null;
   // Half linear in step, half linear in noise level: late steps, where edits land, get room.
@@ -256,6 +274,7 @@ function layout(tree, W) {
 
 // The lit path from noise to the selected branch's final image, measured in pixels of travel (u).
 function buildChain(L, tree, id) {
+  if (L.edit) return buildEditChain(L, tree, id);
   const chain = chainOf(tree, id).filter((b) => L.lanes[b.id]);
   const segs = [];
   const stops = [];
@@ -297,6 +316,363 @@ function pointAt(ch, u) {
   return seg.link.at(seg.len ? d / seg.len : 1);
 }
 
+/* ---------- Editing a picture: one sampler ---------- */
+
+// An edit never starts from noise. It starts on the picture and is noised up to its start step: that level is the
+// outline of the hill. The sampler's velocity is (1 - lam) of SDEdit's plus lam of FlowEdit's, so the path it draws
+// sits that far between the two: on the outline when it is all SDEdit, level with the picture when it is all FlowEdit.
+// Code alone is the same picture with no hill.
+const EDIT_MODE = { code_only: 1, unified_lambda: 1, flowedit_fresh: 1 };
+
+function editKnobs(tree, b) {
+  const T = tree.steps || 28;
+  const c = b.controls || {};
+  const mode = EDIT_MODE[c.mode] ? c.mode : "unified_lambda";
+  const s = Math.max(0, Math.min(T - 1, Math.round(Number(c.start_step) || 0)));
+  const sig = Array.isArray(tree.sigmas) && tree.sigmas.length > T && tree.sigmas[0] > 0 ? tree.sigmas[s] / tree.sigmas[0] : 1 - s / T;
+  const coded = mode === "code_only";
+  return {
+    mode,
+    T,
+    s,
+    steps: coded ? 0 : T - s,
+    sigma: coded ? 0 : sig,
+    lam: coded ? 0 : mode === "flowedit_fresh" ? 1 : Math.max(0, Math.min(1, Number(c.lam) || 0)),
+    fresh: mode === "flowedit_fresh",
+    cfg: Number(c.tar_cfg) || 0,
+  };
+}
+
+// How the velocity splits between the two samplers, in whole percent.
+function editMix(k) {
+  if (k.mode === "code_only") return null;
+  const fe = Math.round(k.lam * 100);
+  return { sd: 100 - fe, fe };
+}
+
+function editName(k) {
+  const m = editMix(k);
+  if (!m) return "Code edit";
+  if (!m.fe) return "SDEdit";
+  if (!m.sd) return "FlowEdit";
+  return `${m.sd}% SDEdit, ${m.fe}% FlowEdit`;
+}
+
+function editAction(b) {
+  const a = String(b.code_plan || "").toUpperCase();
+  if (a.startsWith("CHAIN")) return "On the last result";
+  if (a.startsWith("REVISE")) return "Rewrote code";
+  if (a.startsWith("TUNE")) return "Retuned sampler";
+  if (a.startsWith("INIT")) return "First pass";
+  return b.label || "";
+}
+
+function editSpec(k) {
+  if (k.mode === "code_only") return "No diffusion steps";
+  const g = k.cfg ? `, guidance ${k.cfg}` : "";
+  return `From step ${k.s} of ${k.T}${k.fresh ? ", fresh noise at every step" : ""}${g}`;
+}
+
+function editOrder(tree) {
+  const all = Object.values(tree.branches || {});
+  const root = tree.branches[tree.root_branch] || all.find((b) => !b.parent_branch) || all[0];
+  const rows = [];
+  const walk = (pid) => {
+    for (const b of all) {
+      if (b === root || b.parent_branch !== pid) continue;
+      rows.push(b);
+      walk(b.id);
+    }
+  };
+  walk(root.id);
+  return { root, rows };
+}
+
+function layoutEdit(tree, W) {
+  const T = tree.steps || 28;
+  const big = W >= 600;
+  const mid = W >= 440;
+  const F = big ? 88 : mid ? 68 : 52;
+  const D = Math.round(F * 0.72);
+  const Hmax = big ? 92 : mid ? 78 : 50;
+  const lbs = mid ? 15 : 13;
+  const lbH = mid ? 38 : 33;
+  const pitch = Hmax + lbH + (big ? 36 : 30);
+  const pad = 10;
+  const xP = F / 2 + 6;
+  const xR = W - F / 2 - 6;
+  const xD = xP + F / 2 + (big ? 40 : mid ? 28 : 16) + D / 2;
+  const xb = xR - F / 2;
+  const y0 = pad + Math.max(F / 2, Hmax + 4);
+  const n = (v) => Math.round(v * 10) / 10;
+  const { root, rows } = editOrder(tree);
+  const lanes = {};
+  lanes[root.id] = {
+    b: root, i: -1, root: true, y: y0, xs: xP, hasStart: true, keys: [],
+    startSrc: mediaUrl(root.final_image || "", FULL_W),
+    startThumb: mediaUrl(root.final_image || "", THUMB_W),
+  };
+  rows.forEach((b, i) => {
+    const k = editKnobs(tree, b);
+    const y = y0 + i * pitch;
+    const p = lanes[b.parent_branch];
+    const draft = b.draft_view || b.draft || "";
+    const hasRun = k.mode !== "code_only";
+    const hasStart = hasRun && Boolean(draft);
+    const xa = hasStart ? xD + D / 2 : xD - D / 2;
+    const fin = { fin: true, step: T, x: xR, src: mediaUrl(b.final_image || "", FULL_W), thumb: mediaUrl(b.final_image || "", THUMB_W), latent: false };
+    const ln = (lanes[b.id] = {
+      b, i, root: false, k, y, xs: xD, xa, xb, hasStart, fin, keys: [fin], drop: false,
+      startSrc: hasStart ? mediaUrl(draft, FRAME_W) : "",
+      startThumb: hasStart ? mediaUrl(draft, THUMB_W) : "",
+    });
+
+    // The code step: from the picture it edits to its draft, or straight to the result when nothing is rendered.
+    const xt = hasStart ? xD - D / 2 : hasRun ? xa : xb;
+    const r = 16;
+    if (p.root) {
+      ln.link = i === 0
+        ? linkGeom(xP + F / 2, y, `M${xP + F / 2} ${y}H${xt}`)
+        : linkGeom(xP, y0 + F / 2, `M${xP} ${y0 + F / 2}V${y - r}Q${xP} ${y} ${xP + r} ${y}H${xt}`);
+    } else if (!hasRun) {
+      ln.drop = true;
+      ln.link = linkGeom(xR, p.y + F / 2, `M${xR} ${p.y + F / 2}V${y - F / 2}`);
+    } else {
+      // Built on an earlier result: leave it downward, cross in the gap above this row, come in from the top.
+      const ys = p.y + F / 2;
+      const yc = n(y - Hmax - 13);
+      const xe = hasStart ? xD : xa;
+      const ye = y - (hasStart ? D / 2 : 0);
+      const q = Math.max(4, Math.min(14, yc - ys, ye - yc));
+      ln.link = linkGeom(xR, ys, `M${xR} ${ys}V${yc - q}Q${xR} ${yc} ${xR - q} ${yc}H${xe + q}Q${xe} ${yc} ${xe} ${yc + q}V${ye}`);
+    }
+
+    if (hasRun) {
+      const xp = n(xa + (xb - xa) * 0.26);
+      const hill = (h) => `M${xa} ${y}C${n(xa + (xp - xa) * 0.55)} ${y} ${n(xp - (xp - xa) * 0.45)} ${n(y - h)} ${xp} ${n(y - h)}C${n(xp + (xb - xp) * 0.38)} ${n(y - h)} ${n(xb - (xb - xp) * 0.5)} ${y} ${xb} ${y}`;
+      const top = Math.max(12, k.sigma * Hmax);
+      const h = top * (1 - k.lam);
+      ln.xp = xp;
+      ln.level = h < 2;
+      ln.env = hill(top);
+      ln.path = ln.level ? `M${xa} ${y}H${xb}` : hill(h);
+      ln.run = linkGeom(xa, y, ln.path);
+      ln.gap = n(linkGeom(xa, y, ln.env).len / Math.max(1, k.steps));
+    }
+  });
+  const H = y0 + Math.max(0, rows.length - 1) * pitch + Math.max(F / 2, 12 + lbH) + pad;
+  return { edit: true, T, W, H, F, D, Hmax, lbs, lbH, pitch, x: () => xP, xP, xD, xR, root, list: rows, lanes };
+}
+
+function editMarkup(L) {
+  const half = L.F / 2;
+  const rl = L.lanes[L.root.id];
+  const img = (src) => `<img src="${src}" alt="" decoding="async" draggable="false">`;
+  let dim = "";
+  let thumbs = `<button class="tn" type="button" data-bid="${escapeHtml(L.root.id)}" data-kind="noise" aria-label="Source" style="left:${L.xP - half}px;top:${rl.y - half}px;width:${L.F}px;height:${L.F}px">${img(rl.startThumb)}</button>`;
+  for (const b of L.list) {
+    const ln = L.lanes[b.id];
+    const k = ln.k;
+    const id = escapeHtml(b.id);
+    const name = editName(k);
+    const mix = editMix(k);
+    const act = editAction(b);
+    const badge = `<span class="bd a-${b.author === "human" ? "human" : "ai"}">${b.author === "human" ? ICON.human : ICON.ai}</span>`;
+    dim += `<path class="rail" d="${ln.link.d}"/>`;
+    if (ln.run) {
+      dim += `<path class="rail env${k.fresh ? " steps" : ""}" style="--gap:${ln.gap}" d="${ln.env}"/><path class="rail" d="${ln.path}"/>`;
+    }
+    if (ln.hasStart) {
+      thumbs += `<button class="tn start" type="button" data-bid="${id}" data-kind="draft" aria-label="${escapeHtml(`${name}, code draft`)}" style="left:${ln.xs - L.D / 2}px;top:${ln.y - L.D / 2}px;width:${L.D}px;height:${L.D}px">${img(ln.startThumb)}${badge}</button>`;
+    }
+    const left = L.xD + L.D / 2 + 12;
+    const room = ln.xb - left - 10;
+    if (room > 56) {
+      const top = ln.drop ? ln.y - L.lbH / 2 : ln.y + 12;
+      // The split is written in the two colours the hill is drawn in.
+      let head = escapeHtml(name);
+      if (mix && mix.sd && mix.fe) head = room >= 196 ? `<span class="free">${mix.sd}% SDEdit</span> <span class="held">${mix.fe}% FlowEdit</span>` : `<span class="free">${mix.sd}%</span> <span class="held">${mix.fe}%</span>`;
+      else if (mix) head = `<span class="${mix.fe ? "held" : "free"}">${head}</span>`;
+      thumbs += `<span class="lb duo${ln.drop ? " end" : ""}" data-lb="${id}" style="left:${left}px;top:${top}px;width:${room}px"><b>${head}</b><i>${escapeHtml(act)}</i></span>`;
+    }
+    const ok = b.winner || b.ai_accepted ? `<span class="bd ok">${ICON.check}</span>` : "";
+    thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(`${name}, ${act}`)}" style="left:${L.xR - half}px;top:${ln.y - half}px;width:${L.F}px;height:${L.F}px">${img(ln.fin.thumb)}${ln.hasStart ? "" : badge}${ok}</button>`;
+  }
+  return { dim, thumbs };
+}
+
+function buildEditChain(L, tree, id) {
+  const chain = chainOf(tree, id).filter((b) => L.lanes[b.id]);
+  if (!chain.length || !L.lanes[chain[0].id].root) chain.unshift(L.root);
+  const rl = L.lanes[chain[0].id];
+  const segs = [];
+  const stops = [{ u: 0, kind: "noise", bid: chain[0].id, step: 0, src: rl.startSrc }];
+  let u = 0;
+  for (const b of chain.slice(1)) {
+    const ln = L.lanes[b.id];
+    segs.push({ kind: "link", bid: b.id, author: "ai", link: ln.link, u0: u, len: ln.link.len });
+    u += ln.link.len;
+    if (ln.run) {
+      const flow = ln.level;
+      if (ln.hasStart) stops.push({ u, kind: "draft", bid: b.id, step: ln.k.s, src: ln.startSrc });
+      segs.push({ kind: "run", bid: b.id, author: "ai", link: ln.run, u0: u, len: ln.run.len, ln, flow });
+      // The picture underneath turns into the result at the top of the climb, where the noise hides the change.
+      let turn = 0.5;
+      if (!flow) {
+        let top = Infinity;
+        for (let t = 0; t <= 1; t += 0.02) {
+          const pt = ln.run.at(t);
+          if (pt.y < top - 0.01) { top = pt.y; turn = t; }
+        }
+      }
+      stops.push({ u: u + ln.run.len * turn, kind: "render", bid: b.id, step: L.T, src: ln.fin.src });
+      u += ln.run.len;
+    }
+    stops.push({ u, kind: "final", bid: b.id, step: L.T, src: ln.fin.src });
+  }
+  if (!segs.length) segs.push({ kind: "link", bid: chain[0].id, author: "base", link: linkGeom(L.xP, rl.y, `M${L.xP} ${rl.y}h.01`), u0: 0, len: 0 });
+  return { chain, segs, stops, total: u };
+}
+
+// What is drawn in behind the playhead: the two areas of the hill and its outline.
+function editFxMarkup(L, ch) {
+  let out = "";
+  ch.segs.forEach((s, i) => {
+    if (s.kind !== "run") return;
+    const ln = s.ln;
+    out += `<clipPath id="fx${i}"><rect data-fx="${i}" x="${ln.xa - 4}" y="${ln.y - L.Hmax - 6}" width="0" height="${L.Hmax + 12}"/></clipPath><g clip-path="url(#fx${i})">`;
+    // Under the path is what SDEdit is free to redraw; between the path and the outline is what FlowEdit holds to the source.
+    out += `<path class="held-area" d="${ln.env}Z"/>`;
+    if (!ln.level) out += `<path class="hill" d="${ln.path}Z"/>`;
+    out += `<path class="lit env${ln.k.fresh ? " steps" : ""}" style="--gap:${ln.gap}" d="${ln.env}"/></g>`;
+  });
+  return out;
+}
+
+const veil = { cache: new Map(), cur: null };
+
+// Noise the size of the picture, see-through wherever the mask says the edit leaves the source alone.
+function veilOf(b) {
+  const key = `${state.activeCase || ""}|${view.key}|${b.id}`;
+  if (veil.cache.has(key)) return veil.cache.get(key);
+  const v = { canvas: document.createElement("canvas") };
+  veil.cache.set(key, v);
+  const N = 144;
+  let a = (Number(state.tree && state.tree.seed) || 0) + 0x9e3779b9;
+  const rnd = () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const fill = (w, h, alpha) => {
+    v.canvas.width = w;
+    v.canvas.height = h;
+    const ctx = v.canvas.getContext("2d");
+    const img = ctx.createImageData(w, h);
+    for (let i = 0; i < img.data.length; i += 4) {
+      for (let c = 0; c < 3; c++) img.data[i + c] = 128 + (rnd() + rnd() + rnd() - 1.5) * 150;
+      img.data[i + 3] = alpha ? alpha[i] : 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    if (veil.cur === v) paintVeil(v);
+  };
+  fill(N, N, null);
+  const rel = b.mask || "";
+  if (rel) {
+    const m = new Image();
+    m.onload = () => {
+      const s = N / Math.max(m.naturalWidth, m.naturalHeight, 1);
+      const w = Math.max(1, Math.round(m.naturalWidth * s));
+      const h = Math.max(1, Math.round(m.naturalHeight * s));
+      const t = document.createElement("canvas");
+      t.width = w;
+      t.height = h;
+      const tc = t.getContext("2d");
+      tc.drawImage(m, 0, 0, w, h);
+      try {
+        fill(w, h, tc.getImageData(0, 0, w, h).data);
+      } catch (_) { /* keep the unmasked veil */ }
+    };
+    m.src = mediaUrl(rel, 256);
+  }
+  return v;
+}
+
+function paintVeil(v) {
+  const el = $("stageVeil");
+  el.width = v.canvas.width;
+  el.height = v.canvas.height;
+  el.getContext("2d").drawImage(v.canvas, 0, 0);
+}
+
+function setVeil(b, amount) {
+  const el = $("stageVeil");
+  if (!b || !(amount > 0.004)) {
+    el.style.opacity = 0;
+    return;
+  }
+  const v = veilOf(b);
+  if (veil.cur !== v) {
+    veil.cur = v;
+    paintVeil(v);
+  }
+  el.style.opacity = Math.min(1, amount).toFixed(3);
+}
+
+function editFx(u, p) {
+  const L = view.L;
+  let on = null;
+  view.chain.segs.forEach((s, i) => {
+    if (s.kind !== "run") return;
+    const ln = s.ln;
+    const d = u - s.u0;
+    const rect = els.fx[i];
+    if (rect) rect.setAttribute("width", d <= 0.5 ? 0 : d >= s.len - 0.5 ? ln.xb - ln.xa + 8 : Math.max(0, p.x - ln.xa + 4));
+    if (d > 0.5 && d < s.len - 0.5) on = s;
+  });
+  if (!on || view.hover) return setVeil(null, 0);
+  const ln = on.ln;
+  const t = on.flow ? (p.x - ln.xa) / (ln.xb - ln.xa) : Math.max(0, (p.x - ln.xp) / (ln.xb - ln.xp));
+  $("readout").innerHTML = `<span>Step</span>${ln.k.s + Math.round(Math.min(1, t) * ln.k.steps)}`;
+  setVeil(on.flow ? null : ln.b, (ln.y - p.y) / L.Hmax);
+}
+
+function hitTestEdit(px, py) {
+  const L = view.L;
+  let lane = null;
+  for (const b of L.list) {
+    const ln = L.lanes[b.id];
+    if (Math.abs(py - ln.y) <= L.pitch / 2 && (!lane || Math.abs(py - ln.y) < Math.abs(py - lane.y))) lane = ln;
+  }
+  if (!lane || px < -8 || px > L.W + 8) return null;
+  const cands = [{ kind: "final", bid: lane.b.id, step: L.T, x: L.xR, y: lane.y, src: lane.fin.src }];
+  if (lane.hasStart) cands.push({ kind: "draft", bid: lane.b.id, step: lane.k.s, x: lane.xs, y: lane.y, src: lane.startSrc });
+  if (lane.i === 0) cands.push({ kind: "noise", bid: L.root.id, step: 0, x: L.xP, y: lane.y, src: L.lanes[L.root.id].startSrc });
+  let best = null;
+  for (const c of cands) if (!best || Math.abs(c.x - px) < Math.abs(best.x - px)) best = c;
+  return best;
+}
+
+// Edited photographs keep their own shape; generated ones are the size they were asked for.
+function fitStage() {
+  const tree = state.tree;
+  const set = (r) => {
+    const ar = Math.max(0.62, Math.min(1.9, r || 1));
+    document.documentElement.style.setProperty("--ar", String(ar));
+    $("viewer").dataset.shape = ar > 1.25 ? "wide" : ar < 0.82 ? "tall" : "";
+  };
+  if (!hasTree()) return;
+  if (tree.task !== "ti2i") return set(tree.width && tree.height ? tree.width / tree.height : 1);
+  const root = tree.branches[tree.root_branch];
+  const key = view.key;
+  const im = new Image();
+  im.onload = () => {
+    if (key === view.key && im.naturalHeight) set(im.naturalWidth / im.naturalHeight);
+  };
+  im.src = mediaUrl((root && root.final_image) || "", THUMB_W);
+}
+
 /* ---------- Stage ---------- */
 
 const stage = { top: null, src: "", tok: 0 };
@@ -326,6 +702,7 @@ function present(item) {
     if (item.kind === "noise") $("readout").textContent = "Source";
     else if (item.kind === "draft") $("readout").textContent = "Code";
     else if (item.kind === "final") $("readout").textContent = item.bid === (state.tree && state.tree.root_branch) ? "Source" : "Result";
+    else if (item.kind === "render") return;
     else $("readout").innerHTML = `<span>Step</span>${item.step}`;
   } else {
     $("readout").innerHTML = item.kind === "draft" ? "Code" : `<span>Step</span>${item.step}`;
@@ -334,14 +711,15 @@ function present(item) {
 
 /* ---------- Tree rendering ---------- */
 
-const els = { lit: [], dots: [], thumbs: [], labels: [] };
+const els = { lit: [], dots: [], thumbs: [], labels: [], fx: {} };
 
 function renderTree() {
   const el = $("tree");
   if (!hasTree()) {
     view.L = view.chain = null;
     el.style.height = "0px";
-    $("gDim").innerHTML = $("gLit").innerHTML = $("gDots").innerHTML = $("treeThumbs").innerHTML = "";
+    $("gDim").innerHTML = $("gFx").innerHTML = $("gLit").innerHTML = $("gDots").innerHTML = $("treeThumbs").innerHTML = "";
+    setVeil(null, 0);
     $("knob").hidden = true;
     return;
   }
@@ -351,7 +729,7 @@ function renderTree() {
   const svg = $("treeSvg");
   el.style.height = `${L.H}px`;
   el.style.setProperty("--bd", L.F >= 88 ? "24px" : "18px");
-  el.style.setProperty("--lbs", L.F >= 88 ? "15px" : "13px");
+  el.style.setProperty("--lbs", L.lbs ? `${L.lbs}px` : L.F >= 88 ? "15px" : "13px");
   svg.setAttribute("width", W);
   svg.setAttribute("height", L.H);
   svg.setAttribute("viewBox", `0 0 ${W} ${L.H}`);
@@ -359,7 +737,8 @@ function renderTree() {
   let dim = "";
   let dots = "";
   let thumbs = "";
-  for (const b of L.list) {
+  if (L.edit) ({ dim, thumbs } = editMarkup(L));
+  for (const b of L.edit ? [] : L.list) {
     const ln = L.lanes[b.id];
     const id = escapeHtml(b.id);
     if (ln.link) {
@@ -408,6 +787,9 @@ function renderChain() {
     })
     .join("");
   els.lit = Array.from($("gLit").children);
+  $("gFx").innerHTML = L.edit ? editFxMarkup(L, ch) : "";
+  els.fx = {};
+  for (const r of $("gFx").querySelectorAll("rect[data-fx]")) els.fx[r.dataset.fx] = r;
 
   // Each dot on the lit path remembers how far along it sits.
   for (const dot of els.dots) {
@@ -461,6 +843,8 @@ function setU(u) {
     }
     if (!view.hover) present(cur);
   }
+  if (view.L && view.L.edit) editFx(u, p);
+  else setVeil(null, 0);
 }
 
 /* ---------- Playback: the playhead walks the lit path ---------- */
@@ -549,6 +933,7 @@ function hitTest(clientX, clientY) {
   const r = $("tree").getBoundingClientRect();
   const px = clientX - r.left;
   const py = clientY - r.top;
+  if (L.edit) return hitTestEdit(px, py);
   let lane = null;
   for (const b of L.list) {
     const ln = L.lanes[b.id];
@@ -625,7 +1010,8 @@ function renderHero() {
   const ti2i = isTi2i();
   const title = $("heroTitle");
   const text = hasTree() && tree.prompt ? tree.prompt : "Code as Pixels";
-  $("heroEyebrow").textContent = ti2i ? "Edit Instruction" : "Prompt";
+  const bbName = hasTree() && tree.backbone ? ` · ${backboneLabel(tree.backbone)}` : "";
+  $("heroEyebrow").textContent = (ti2i ? "Edit Instruction" : "Prompt") + bbName;
   $("heroEyebrow").hidden = text === "Code as Pixels";
   if (title.textContent !== text) {
     title.textContent = text;
@@ -643,15 +1029,33 @@ function renderHero() {
     for (const btn of seg.children) btn.setAttribute("aria-pressed", String(btn.dataset.task === state.task));
   }
 
-  const shownCases = (hasT2i && hasTi2i) ? state.cases.filter((c) => (c.task || "t2i") === state.task) : state.cases;
+  const taskCases = (hasT2i && hasTi2i) ? state.cases.filter((c) => (c.task || "t2i") === state.task) : state.cases;
+  const bbs = new Set(taskCases.map((c) => String(c.backbone || "flux").toLowerCase()));
+  const multiBb = bbs.has("flux") && bbs.has("qwen");
+  if (!multiBb && state.bbFilter !== "all") state.bbFilter = "all";
+  const bbWrap = $("bbFilter");
+  if (bbWrap) {
+    bbWrap.hidden = !multiBb;
+    if (multiBb) {
+      for (const btn of $("bbSeg").children) btn.setAttribute("aria-pressed", String(btn.dataset.bb === state.bbFilter));
+    }
+  }
+
+  const shownCases = state.bbFilter === "all"
+    ? taskCases
+    : taskCases.filter((c) => String(c.backbone || "flux").toLowerCase() === state.bbFilter);
   const tray = $("cases");
-  tray.hidden = shownCases.length < 2;
+  tray.hidden = shownCases.length < 2 && !multiBb;
   if (!tray.hidden) {
-    const sig = shownCases.map((c) => c.id).join("|");
+    const sig = shownCases.map((c) => `${c.id}:${c.backbone || ""}`).join("|");
     if (tray.dataset.sig !== sig) {
       tray.dataset.sig = sig;
       tray.innerHTML = shownCases
-        .map((c) => `<button class="case" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span></button>`)
+        .map((c) => {
+          const tag = backboneShort(c.backbone);
+          const badge = multiBb ? `<em class="bb-tag ${tag.cls}">${escapeHtml(tag.text)}</em>` : "";
+          return `<button class="case" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span>${badge}</button>`;
+        })
         .join("");
     }
     for (const btn of tray.children) btn.setAttribute("aria-pressed", String(btn.dataset.case === state.activeCase));
@@ -736,9 +1140,11 @@ function renderEdit() {
       $("draftCodeEditor").value = code;
     }
   } else {
-    $("editTitle").textContent = b.short_summary || b.label || "";
-    $("editLede").hidden = !b.instruction;
-    $("editLede").textContent = b.instruction || "";
+    const knobs = tree.task === "ti2i" ? editKnobs(tree, b) : null;
+    const lede = knobs ? editSpec(knobs) : b.instruction || "";
+    $("editTitle").textContent = knobs ? editName(knobs) : b.short_summary || b.label || "";
+    $("editLede").hidden = !lede;
+    $("editLede").textContent = lede;
     const views = editViews(b, parent);
     if (!views[state.view]) state.view = Object.keys(views).find((k) => views[k]) || "final";
     $("viewSeg").hidden = false;
@@ -912,6 +1318,7 @@ function applyPayload(payload) {
   const key = ok ? [state.activeCase, tree.prompt, tree.seed, tree.root_branch, root && root.created_at].join("|") : "";
   const fresh = key !== view.key;
   view.key = key;
+  if (fresh) fitStage();
 
   let grown = false;
   if (!ok) {
@@ -1018,6 +1425,7 @@ function bindUI() {
         : { kind: tn.dataset.kind, bid: ln.b.id, step: ln.root ? 0 : Number(ln.b.edit_step), src: ln.startSrc };
     }
     if (!hit) return;
+    if (view.L.edit && hit.kind === "noise") return present(hit);
     const same = hit.bid === state.selected;
     if (!same) selectBranch(hit.bid);
     if (state.live && hit.kind === "frame" && hit.latent) setForkTarget(hit);
@@ -1068,10 +1476,24 @@ function bindUI() {
       const nextTask = btn.dataset.task;
       if (nextTask === state.task) return;
       state.task = nextTask;
+      state.bbFilter = "all";
       const list = state.cases.filter((c) => (c.task || "t2i") === nextTask);
       const preferred = state.lastCaseByTask[nextTask];
       const target = list.find((c) => c.id === preferred) || list[0];
       if (target) switchCase(target.id);
+      else renderHero();
+    });
+  }
+  if ($("bbSeg")) {
+    $("bbSeg").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-bb]");
+      if (!btn || state.busy) return;
+      const nextBb = btn.dataset.bb;
+      if (nextBb === state.bbFilter) return;
+      state.bbFilter = nextBb;
+      const taskCases = state.cases.filter((c) => (c.task || "t2i") === state.task);
+      const filtered = nextBb === "all" ? taskCases : taskCases.filter((c) => String(c.backbone || "flux").toLowerCase() === nextBb);
+      if (filtered.length && !filtered.some((c) => c.id === state.activeCase)) switchCase(filtered[0].id);
       else renderHero();
     });
   }

@@ -22,6 +22,13 @@
 <main>
 
   <section class="hero">
+    <div class="bb-filter" id="bbFilter" hidden>
+      <div class="fseg bb-seg" id="bbSeg" role="group" aria-label="Backbone">
+        <button type="button" data-bb="all" aria-pressed="true">All Backbones</button>
+        <button type="button" data-bb="flux" aria-pressed="false">FLUX.1-dev</button>
+        <button type="button" data-bb="qwen" aria-pressed="false">Qwen-Image</button>
+      </div>
+    </div>
     <div class="cases" id="cases" hidden></div>
 
     <p class="eyebrow" id="heroEyebrow" hidden>Prompt</p>
@@ -41,6 +48,7 @@
     <div class="stage" id="stage">
       <img id="stageA" alt="">
       <img id="stageB" alt="">
+      <canvas id="stageVeil" aria-hidden="true"></canvas>
       <div class="stage-bar" id="stageBar" hidden><i id="progressFill"></i></div>
     </div>
 
@@ -51,7 +59,7 @@
 
     <div class="tree-card" id="treeCard">
       <div class="tree" id="tree">
-        <svg id="treeSvg" aria-hidden="true"><g id="gDim"></g><g id="gLit"></g><g id="gDots"></g></svg>
+        <svg id="treeSvg" aria-hidden="true"><g id="gDim"></g><g id="gFx"></g><g id="gLit"></g><g id="gDots"></g></svg>
         <div id="treeThumbs"></div>
         <i class="fork-mark" id="forkMark" hidden></i>
         <i class="ghost" id="ghost" hidden></i>
