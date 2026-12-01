@@ -144,6 +144,8 @@
             <img id="singleImg" alt="Preview">
             <span class="img-tag tag-left" id="singleImgTag">Final Image</span>
           </div>
+
+          <button id="expandStageBtn" class="expand-btn" type="button" title="View full size">⤢ Expand</button>
         </div>
 
         <p class="visual-caption" id="visualCaption">Drag the slider to compare how the pixel-code edit propagated through denoising.</p>
@@ -304,6 +306,24 @@
   <span>Code as Pixels · Closed-Loop Programmatic Pixel Control for Frozen Flow-Matching Models</span>
   <span class="mono">tree.json compatible</span>
 </footer>
+
+<!-- Full-Resolution Lightbox Viewer (click ⤢ or double-click any image) -->
+<div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Image preview">
+  <div class="lightbox-bar">
+    <div>
+      <span id="lbTitle" class="lb-title">Preview</span>
+      <span id="lbSub" class="lb-sub mono"></span>
+    </div>
+    <div class="lb-actions">
+      <button id="lbPrev" class="pill-xs out" type="button">← Prev</button>
+      <button id="lbNext" class="pill-xs out" type="button">Next →</button>
+      <button id="lbClose" class="pill-xs solid-xs" type="button">Close (Esc)</button>
+    </div>
+  </div>
+  <div class="lightbox-body" id="lbBody">
+    <img id="lbImg" class="lightbox-img" alt="Full resolution preview">
+  </div>
+</div>
 
 <script src="app.js" defer></script>
 </body>

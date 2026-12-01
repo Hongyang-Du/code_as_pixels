@@ -473,8 +473,8 @@ img { display: block; max-width: 100%; }
 .step-card {
   position: relative;
   z-index: 4;
-  width: 88px;
-  height: 88px;
+  width: 102px;
+  height: 102px;
   border-radius: 14px;
   overflow: hidden;
   border: 2px solid #fff;
@@ -493,8 +493,8 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.18);
 }
 .step-card.is-final {
-  width: 112px;
-  height: 112px;
+  width: 126px;
+  height: 126px;
   border-radius: 16px;
 }
 .step-card.is-final.selected-final {
@@ -506,6 +506,98 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.16);
 }
 .step-card img { width: 100%; height: 100%; object-fit: cover; }
+
+.step-zoom-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+  opacity: 0;
+  transition: opacity 0.14s, transform 0.14s;
+  z-index: 6;
+}
+.step-card:hover .step-zoom-btn { opacity: 1; }
+.step-zoom-btn:hover { transform: scale(1.1); background: #fff; }
+
+.expand-btn {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 10;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(210, 210, 215, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  transition: transform 0.14s var(--ease), background 0.14s;
+}
+.expand-btn:hover { background: #fff; transform: translateY(-1px); }
+
+/* ---------- Lightbox Modal (SuperMimic Frosted Light) ---------- */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(245, 245, 247, 0.94);
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  display: flex;
+  flex-direction: column;
+}
+.lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px;
+  background: rgba(255, 255, 255, 0.85);
+  border-bottom: 1px solid var(--hair-soft);
+}
+.lb-title {
+  font: 600 17px/1.2 var(--display);
+  color: var(--ink);
+  margin-right: 10px;
+}
+.lb-sub { color: var(--ink2); }
+.lb-actions { display: flex; align-items: center; gap: 8px; }
+.pill-xs.solid-xs {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+.pill-xs.solid-xs:hover { background: #333336; }
+.lightbox-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: hidden;
+  cursor: zoom-out;
+}
+.lightbox-img {
+  max-width: min(92vw, 1024px);
+  max-height: calc(100vh - 108px);
+  border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.14);
+  background: #fff;
+  cursor: default;
+}
 
 .step-hover-pill {
   position: absolute;

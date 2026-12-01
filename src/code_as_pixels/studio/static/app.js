@@ -260,6 +260,7 @@ function renderTree() {
         html += `
           <div class="${cls}" data-click-node="${b.id}" data-step="${k}">
             <img src="${mediaUrl(f.preview)}" alt="${b.label} step ${k}" loading="lazy">
+            <button class="step-zoom-btn" type="button" title="Zoom full size" data-zoom-branch="${b.id}" data-zoom-step="${k}">⤢</button>
             <span class="step-hover-pill">${hoverText}</span>
           </div>`;
         if (calloutStep !== null && k === calloutStep) {
@@ -278,8 +279,9 @@ function renderTree() {
         const verb = b.reentry_step < b.edit_step ? `Rewind t${b.edit_step}→t${b.reentry_step}` : `Code @ t${b.edit_step}`;
         const reviseText = (b.short_summary || b.instruction || b.label).trim();
         html += `
-          <div class="step-card" data-select-branch="${b.id}">
+          <div class="step-card" data-select-branch="${b.id}" data-draft-zoom="${b.id}">
             <img src="${mediaUrl(b.draft_view || b.draft)}" alt="${b.label} code draft" loading="lazy">
+            <button class="step-zoom-btn" type="button" title="Zoom code draft" data-zoom-draft="${b.id}">⤢</button>
             <span class="step-hover-pill">Code Draft</span>
           </div>
           <div class="fork-callout ${pillCls}" data-select-branch="${b.id}" title="${escapeHtml(b.instruction || b.diagnosis || reviseText)}">
@@ -314,6 +316,31 @@ function renderTree() {
       } else {
         setPanelTab("story");
       }
+    });
+    el.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      openBranchLightbox(el.dataset.clickNode, Number(el.dataset.step));
+    });
+  });
+
+  content.querySelectorAll("[data-zoom-branch]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openBranchLightbox(btn.dataset.zoomBranch, Number(btn.dataset.zoomStep));
+    });
+  });
+
+  content.querySelectorAll("[data-zoom-draft]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openBranchLightbox(btn.dataset.zoomDraft, "draft");
+    });
+  });
+
+  content.querySelectorAll("[data-draft-zoom]").forEach((el) => {
+    el.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      openBranchLightbox(el.dataset.draftZoom, "draft");
     });
   });
 
@@ -544,6 +571,75 @@ function initCurtain() {
   box.addEventListener("pointerup", () => { dragging = false; });
 }
 
+/* ---------- Full-Resolution Lightbox Viewer ---------- */
+
+const lbState = { items: [], idx: 0 };
+
+function renderLightboxItem() {
+  if (!lbState.items.length) return;
+  const it = lbState.items[lbState.idx];
+  $("lbImg").src = mediaUrl(it.src);
+  $("lbTitle").textContent = it.title;
+  $("lbSub").textContent = `${it.sub || ""}  (${lbState.idx + 1}/${lbState.items.length})`;
+  $("lbPrev").disabled = lbState.items.length <= 1;
+  $("lbNext").disabled = lbState.items.length <= 1;
+}
+
+function openLightbox(items, startIdx = 0) {
+  if (!items || !items.length) return;
+  lbState.items = items;
+  lbState.idx = Math.max(0, Math.min(items.length - 1, startIdx));
+  renderLightboxItem();
+  $("lightbox").hidden = false;
+}
+
+function closeLightbox() {
+  $("lightbox").hidden = true;
+}
+
+function openBranchLightbox(branchId, targetStepOrKind) {
+  const tree = state.tree;
+  if (!tree || !tree.branches[branchId]) return;
+  const b = tree.branches[branchId];
+  const T = tree.steps || 50;
+  const items = [];
+  let startIdx = 0;
+
+  if (b.parent_branch && (b.draft || b.draft_view)) {
+    if (targetStepOrKind === "draft") startIdx = items.length;
+    items.push({
+      src: b.draft || b.draft_view,
+      title: `${b.label} · Code Draft`,
+      sub: `edit_image(img) @ step ${b.edit_step} → re-entry ${b.reentry_step}`,
+    });
+  }
+  if (b.parent_branch && (b.mask_overlay || b.mask)) {
+    if (targetStepOrKind === "mask") startIdx = items.length;
+    items.push({
+      src: b.mask_overlay || b.mask,
+      title: `${b.label} · Edit Mask`,
+      sub: `Masked region contour`,
+    });
+  }
+  for (const f of (b.frames || []).filter((fr) => fr.preview || fr.full_preview)) {
+    if (Number(f.step) === Number(targetStepOrKind)) startIdx = items.length;
+    items.push({
+      src: f.full_preview || f.preview,
+      title: `${b.label} · ${Number(f.step) >= T ? "Final Image" : `Step ${f.step}/${T}`}`,
+      sub: Number(f.step) >= T ? (b.short_summary || "Final render") : `σ = ${Number(f.sigma).toFixed(4)}`,
+    });
+  }
+  if (b.diff_vs_parent) {
+    if (targetStepOrKind === "heatmap") startIdx = items.length;
+    items.push({
+      src: b.diff_vs_parent,
+      title: `${b.label} · Pixel Difference Heatmap`,
+      sub: `Change vs parent branch`,
+    });
+  }
+  openLightbox(items, startIdx);
+}
+
 /* ---------- Backend API & SSE ---------- */
 
 function showError(msg) {
@@ -651,6 +747,38 @@ function escapeHtml(s) {
 function bindUI() {
   initCurtain();
   setCurtain(50);
+
+  $("lbClose").addEventListener("click", closeLightbox);
+  $("lbBody").addEventListener("click", (e) => { if (e.target === $("lbBody")) closeLightbox(); });
+  $("lbPrev").addEventListener("click", () => {
+    if (!lbState.items.length) return;
+    lbState.idx = (lbState.idx - 1 + lbState.items.length) % lbState.items.length;
+    renderLightboxItem();
+  });
+  $("lbNext").addEventListener("click", () => {
+    if (!lbState.items.length) return;
+    lbState.idx = (lbState.idx + 1) % lbState.items.length;
+    renderLightboxItem();
+  });
+  document.addEventListener("keydown", (e) => {
+    if ($("lightbox").hidden) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") $("lbPrev").click();
+    else if (e.key === "ArrowRight") $("lbNext").click();
+  });
+
+  $("expandStageBtn").addEventListener("click", () => {
+    if (!state.selectedBranch) return;
+    const T = (state.tree && state.tree.steps) || 50;
+    const map = { final_compare: T, draft_compare: "draft", mask: "mask", heatmap: "heatmap" };
+    openBranchLightbox(state.selectedBranch, map[state.visualMode] ?? T);
+  });
+  $("singleImg").addEventListener("click", () => $("expandStageBtn").click());
+  $("draftPreviewImg").addEventListener("click", () => {
+    if (state.activeDraft) {
+      openLightbox([{ src: state.activeDraft.overlay_image || state.activeDraft.draft_image, title: "Human Code Draft Preview", sub: state.activeDraft.summary || "" }], 0);
+    }
+  });
 
   $("viewModeSeg").addEventListener("click", (e) => {
     const btn = e.target.closest(".seg-btn");
