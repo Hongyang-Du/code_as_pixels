@@ -578,7 +578,7 @@ SELECT_SCHEMA = {
 
 PROPOSAL_CONTROL = """Judge the FINAL image (the last attachment) against the prompt.
 - ACCEPT_AND_FINISH: the final image ALREADY satisfies every prompt requirement; keep it (return `proposals` = []).
-- PROPOSE: return exactly 3 proposals that DIFFER in timing and/or strategy (e.g. an early structural rewrite, a mid-trajectory targeted patch, and a late attribute refinement). Each proposal has `strategy_label`, `edit_step` (one of {edit_steps}), `reentry_step` (0 = re-enter at edit_step, or {min_re}..edit_step), re-entry controls, `code_plan`, and Python `def edit_image(img): ...`."""
+- PROPOSE: return exactly 3 proposals that DIFFER meaningfully in strategy, layout, or noise budget while matching the actual error type (e.g. if adding brand-new 3D objects or fixing counts/layout, ALL proposals that draw new objects MUST re-enter at high noise `sigma >= 0.80` / `reentry_step <= 20` — vary their layout, edit step, or noise budget `step 10..20` rather than forcing late-step clipart or blurry cutouts; only use mid/late re-entry for recoloring, attribute swaps, or small clean removals). Each proposal has `strategy_label`, `edit_step` (one of {edit_steps}), `reentry_step` (0 = re-enter at edit_step, or {min_re}..edit_step), re-entry controls, `code_plan`, and Python `def edit_image(img): ...`."""
 
 SELECT_PROMPT = """You are judging text-to-image results for the PROMPT below. {checks}
 

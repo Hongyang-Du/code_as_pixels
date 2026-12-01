@@ -35,13 +35,16 @@ CHECKS_PROMPT = """Check whether the image satisfies EVERY requirement in PROMPT
 EDIT_RULES_PROMPT = """Guidelines when writing `def edit_image(img): ...`:
 - Edit ONLY the region(s) that violate the prompt; leave every unaffected pixel identical (`img` is a PIL.Image RGB of stated WxH; return PIL.Image RGB of exact same WxH).
 - Allowed imports: PIL (`Image`, `ImageDraw`, `ImageFilter`, `ImageEnhance`, `ImageOps`), `numpy as np`, `cv2`, `math`. No file I/O or network calls.
-- Coordinates: origin top-left, x right, y down. Draw clean, roughly shaded shapes or recolors of realistic scale and position — the generator will refine texture and lighting during remaining steps.
+- Coordinates: origin top-left, x right, y down. Draw clean, roughly shaded shapes or recolors of realistic scale and position — the generator will refine texture and lighting during remaining steps. Avoid solid unshaded opaque rectangles/patches over textured backgrounds; blend or softly shade edges.
 - Avoid touching background or other objects when fixing one object's color or adding a missing object; prefer localized masks or HSV color shifts confined to the target object.
-- Re-entry controls:
+- Re-entry controls & noise-budget rules (CRITICAL for photorealism):
+  - Adding brand-new 3D objects from scratch with PIL shapes or doing major layout/count rewrites MUST re-enter at HIGH noise (`sigma >= 0.80`, e.g. `reentry_step <= 20` on a 50-step schedule) with `eps_mode="fresh"` and `sde_steps=3..4, eta=0.45..0.55`. Re-entering flat PIL drawings at lower noise (`sigma <= 0.72`) preserves flat 2D clipart/cartoon shapes instead of photorealizing them!
+  - Mid-trajectory re-entry (`sigma` ~ `0.65..0.78`, e.g. steps `25..34`) is ideal for localized recoloring, pattern/texture edits, small shaded accessories, and clean object removal.
+  - Late re-entry (`sigma <= 0.55`, e.g. steps `>= 36`) is ONLY for subtle color, material, or lighting tweaks — NEVER for drawing new objects or pasting resized cutouts.
   - `eps_mode`: `"fresh"` when adding, removing, or moving objects or doing bold structural/recolor fixes; `"reuse"` for subtle color or attribute adjustments where keeping existing lighting/structure helps.
   - `sde_steps` (`0..5`), `eta` (`0.0..0.8`), `sde_region` (`"mask"` vs `"global"`): e.g. `sde_steps=3, eta=0.5, sde_region="mask"` helps fresh-noise structural edits blend cleanly inside the edit mask; `sde_steps=0, eta=0.0` gives deterministic ODE continuation for delicate edits."""
 
-REENTRY_HELP_TEXT = """- Re-entry step: the edited image is noised back to the noise level of the chosen re-entry step and the generator denoises from there to the final step. Re-entering at the edit step itself keeps the most of the current image; re-entering at an EARLIER step (more steps remaining, higher sigma) gives the generator more freedom to re-harmonize a bold structural edit (adding, removing or moving objects) but may change more of the image."""
+REENTRY_HELP_TEXT = """- Re-entry step: the edited image is noised back to the noise level of the chosen re-entry step and the generator denoises from there to the final step. Re-entering at the edit step itself keeps the most of the current image; re-entering at an EARLIER step (more steps remaining, higher sigma >= 0.80) gives the generator enough noise budget to convert rough pixel drafts into photorealistic 3D objects, lighting, and shadows."""
 
 CODE_FIX_SCHEMA = {
     "type": "object",

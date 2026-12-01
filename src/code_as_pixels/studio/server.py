@@ -26,32 +26,50 @@ from ..utils.viz import change_heatmap, outline_mask
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-_VARIANT_CACHE: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_VARIANT_CACHE: OrderedDict[tuple[str, int, int, str], bytes] = OrderedDict()
+_VARIANT_BYTES = 0
 _VARIANT_LOCK = threading.Lock()
 _VARIANT_BUDGET = 160 * 1024 * 1024
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+_SUMMARY_CACHE: dict[str, tuple[int, dict]] = {}
 
 
-def image_variant(path: Path, width: int) -> bytes:
-    """Return `path` as a JPEG at most `width` px wide (never upscaled), cached in memory per file version."""
+def image_variant(path: Path, width: int, fmt: str = "webp") -> tuple[bytes, str]:
+    """Return `path` as a fast compressed WebP/JPEG at most `width` px wide, cached in memory per mtime."""
+    global _VARIANT_BYTES
     width = max(32, min(2048, int(width)))
-    key = (str(path), path.stat().st_mtime_ns, width)
+    fmt = "webp" if fmt == "webp" else "jpeg"
+    key = (str(path), path.stat().st_mtime_ns, width, fmt)
     with _VARIANT_LOCK:
         hit = _VARIANT_CACHE.get(key)
         if hit is not None:
             _VARIANT_CACHE.move_to_end(key)
-            return hit
+            return hit, ("image/webp" if fmt == "webp" else "image/jpeg")
     with Image.open(path) as im:
         im = im.convert("RGB")
         if im.width > width:
-            im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+            im = im.resize((width, max(1, round(im.height * width / im.width))), Image.Resampling.BILINEAR)
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=88)
+        if fmt == "webp":
+            try:
+                im.save(buf, "WEBP", quality=76, method=1)
+            except Exception:
+                fmt = "jpeg"
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=78)
+        else:
+            im.save(buf, "JPEG", quality=78)
     data = buf.getvalue()
     with _VARIANT_LOCK:
+        prev = _VARIANT_CACHE.pop(key, None)
+        if prev is not None:
+            _VARIANT_BYTES -= len(prev)
         _VARIANT_CACHE[key] = data
-        while sum(len(v) for v in _VARIANT_CACHE.values()) > _VARIANT_BUDGET and len(_VARIANT_CACHE) > 1:
-            _VARIANT_CACHE.popitem(last=False)
-    return data
+        _VARIANT_BYTES += len(data)
+        while _VARIANT_BYTES > _VARIANT_BUDGET and len(_VARIANT_CACHE) > 1:
+            _, evicted = _VARIANT_CACHE.popitem(last=False)
+            _VARIANT_BYTES -= len(evicted)
+    return data, ("image/webp" if fmt == "webp" else "image/jpeg")
 
 
 def create_builtin_demo_tree(out_dir: str | Path) -> Path:
@@ -370,23 +388,63 @@ class StudioServer:
         self._scan_gallery()
         out: list[dict] = []
         for cid, cdir in self.case_dirs.items():
+            tp = cdir / "tree.json"
             try:
-                tr = json.loads((cdir / "tree.json").read_text())
+                mt = tp.stat().st_mtime_ns
+                cached = _SUMMARY_CACHE.get(str(tp))
+                if cached and cached[0] == mt:
+                    out.append(cached[1])
+                    continue
+                tr = json.loads(tp.read_text())
                 bs = tr.get("branches", {})
                 sel = bs.get(tr.get("selected_branch")) or bs.get(tr.get("root_branch"))
                 thumb = f"/media-case/{cid}/{sel['final_image']}" if (sel and sel.get("final_image")) else ""
-                out.append(
-                    dict(
-                        id=cid,
-                        prompt=tr.get("prompt", cid),
-                        backbone=tr.get("backbone", "flux"),
-                        n_branches=len(bs),
-                        thumb=thumb,
-                    )
+                item = dict(
+                    id=cid,
+                    prompt=tr.get("prompt", cid),
+                    backbone=tr.get("backbone", "flux"),
+                    n_branches=len(bs),
+                    thumb=thumb,
                 )
+                _SUMMARY_CACHE[str(tp)] = (mt, item)
+                out.append(item)
             except Exception:
                 continue
         return out
+
+    def warm_media_cache(self) -> None:
+        """Pre-encode tiny thumbnails & active-case stage frames in RAM in a background thread."""
+        def _warm():
+            try:
+                for cid, cdir in list(self.case_dirs.items()):
+                    tp = cdir / "tree.json"
+                    if not tp.exists():
+                        continue
+                    tr = json.loads(tp.read_text())
+                    bs = tr.get("branches", {})
+                    sel = bs.get(tr.get("selected_branch")) or bs.get(tr.get("root_branch"))
+                    if sel and sel.get("final_image"):
+                        fp = cdir / sel["final_image"]
+                        if fp.exists():
+                            image_variant(fp, 128, "webp")
+                            if cid == self.active_case:
+                                image_variant(fp, 640, "webp")
+                    if cid == self.active_case or not self.case_dirs:
+                        for b in bs.values():
+                            for rel, w in [
+                                (b.get("draft_view") or b.get("draft"), 144),
+                                (b.get("final_image"), 144),
+                                (b.get("final_image"), 640),
+                            ]:
+                                if rel and (cdir / rel).exists():
+                                    image_variant(cdir / rel, w, "webp")
+                            for f in b.get("frames") or []:
+                                rel = f.get("preview")
+                                if rel and (cdir / rel).exists():
+                                    image_variant(cdir / rel, 384, "webp")
+            except Exception:
+                pass
+        threading.Thread(target=_warm, daemon=True).start()
 
     def broadcast(self, payload: dict) -> None:
         self._last_status = payload
@@ -449,6 +507,8 @@ class StudioServer:
 
 def _make_handler(studio: StudioServer):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, fmt, *args):
             pass
 
@@ -467,22 +527,25 @@ def _make_handler(studio: StudioServer):
             content_type: str | None = None,
             download_name: str | None = None,
             width: int | None = None,
+            cache_control: str = "no-cache",
+            allow_webp: bool = False,
         ):
             if not path.exists() or not path.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND, "Not found")
                 return
             st = path.stat()
-            etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{width or 0}"'
+            fmt = "webp" if (width and allow_webp) else ("jpeg" if width else "raw")
+            etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{width or 0}-{fmt}"'
             if not download_name and self.headers.get("If-None-Match") == etag:
                 self.send_response(HTTPStatus.NOT_MODIFIED)
                 self.send_header("ETag", etag)
-                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if width:
+            if width and path.suffix.lower() in _IMAGE_EXTS:
                 try:
-                    data = image_variant(path, width)
-                    content_type = "image/jpeg"
+                    data, content_type = image_variant(path, width, fmt=fmt)
                 except Exception:
                     data = path.read_bytes()
             else:
@@ -491,18 +554,25 @@ def _make_handler(studio: StudioServer):
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("ETag", etag)
+            if width:
+                self.send_header("Vary", "Accept")
             if download_name:
                 self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
             self.end_headers()
             self.wfile.write(data)
 
-        def _width(self, query: str) -> int | None:
+        def _media_width(self, query: str, path: Path) -> tuple[int | None, str]:
+            qs = parse_qs(query)
+            cc = "no-cache" if "t" in qs else "public, max-age=86400"
             try:
-                return int(parse_qs(query)["w"][0])
+                return int(qs["w"][0]), cc
             except (KeyError, IndexError, ValueError):
-                return None
+                return None, cc
+
+        def _accepts_webp(self) -> bool:
+            return "image/webp" in (self.headers.get("Accept") or "").lower()
 
         def _read_json(self) -> dict:
             n = int(self.headers.get("Content-Length", "0") or 0)
@@ -541,6 +611,7 @@ def _make_handler(studio: StudioServer):
                     pass
                 finally:
                     studio.unsubscribe(q)
+                    self.close_connection = True
                 return
             if p == "/api/export-html":
                 export_src = studio.root_dir if studio.case_dirs else studio.session_dir
@@ -562,13 +633,15 @@ def _make_handler(studio: StudioServer):
                 target = (cdir / parts[1]).resolve()
                 if not str(target).startswith(str(cdir.resolve())):
                     return self.send_error(HTTPStatus.FORBIDDEN)
-                return self._send_file(target, width=self._width(parsed.query))
+                w, cc = self._media_width(parsed.query, target)
+                return self._send_file(target, width=w, cache_control=cc, allow_webp=self._accepts_webp())
             if p.startswith("/media/"):
                 rel = p[len("/media/") :].lstrip("/")
                 target = (studio.session_dir / rel).resolve()
                 if not str(target).startswith(str(studio.session_dir.resolve())):
                     return self.send_error(HTTPStatus.FORBIDDEN)
-                return self._send_file(target, width=self._width(parsed.query))
+                w, cc = self._media_width(parsed.query, target)
+                return self._send_file(target, width=w, cache_control=cc, allow_webp=self._accepts_webp())
 
             self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -686,6 +759,7 @@ def serve_studio(
         create_builtin_demo_tree(sdir)
 
     studio = StudioServer(sdir, live=live, cfg=cfg)
+    studio.warm_media_cache()
     httpd = ThreadingHTTPServer((host, int(port)), _make_handler(studio))
     mode_label = f"LIVE GPU ({studio.cfg.backbone})" if live else "OFFLINE EXPLORER"
     print(f"\n  Code as Pixels — Trajectory Studio [{mode_label}]", flush=True)

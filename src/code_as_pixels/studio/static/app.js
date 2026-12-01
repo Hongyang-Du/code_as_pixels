@@ -45,9 +45,10 @@ function mediaUrl(rel, w) {
   return `/media/${rel}${q}`;
 }
 
-const THUMB_W = 192;
-const FRAME_W = 512;
-const FULL_W = 1024;
+const THUMB_W = 144;
+const FRAME_W = 384;
+const FULL_W = 640;
+const LIGHTBOX_W = 896;
 
 const loading = new Map();
 function preload(src) {
@@ -348,7 +349,7 @@ function renderTree() {
     }
     if (ln.hasStart) {
       const badge = ln.root ? "" : `<span class="bd a-${b.author === "ai" ? "ai" : "human"}">${b.author === "ai" ? ICON.ai : ICON.human}</span>`;
-      thumbs += `<button class="tn start" type="button" data-bid="${id}" data-kind="${ln.root ? "noise" : "draft"}" aria-label="${escapeHtml(ln.root ? "Noise" : b.short_summary || b.label || b.id)}" style="left:${ln.xs - L.D / 2}px;top:${ln.y - L.D / 2}px;width:${L.D}px;height:${L.D}px"><img src="${ln.startThumb}" alt="" draggable="false">${badge}</button>`;
+      thumbs += `<button class="tn start" type="button" data-bid="${id}" data-kind="${ln.root ? "noise" : "draft"}" aria-label="${escapeHtml(ln.root ? "Noise" : b.short_summary || b.label || b.id)}" style="left:${ln.xs - L.D / 2}px;top:${ln.y - L.D / 2}px;width:${L.D}px;height:${L.D}px"><img src="${ln.startThumb}" alt="" decoding="async" draggable="false">${badge}</button>`;
     }
     // What this branch changed, written along its rail.
     const text = ln.root ? "" : b.short_summary || b.label || "";
@@ -359,7 +360,7 @@ function renderTree() {
     const fin = ln.keys.find((k) => k.fin);
     if (fin) {
       const ok = b.winner || b.ai_accepted ? `<span class="bd ok">${ICON.check}</span>` : "";
-      thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(b.short_summary || b.label || b.id)}" style="left:${L.xR - L.F / 2}px;top:${ln.y - L.F / 2}px;width:${L.F}px;height:${L.F}px"><img src="${fin.thumb}" alt="" draggable="false">${ok}</button>`;
+      thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(b.short_summary || b.label || b.id)}" style="left:${L.xR - L.F / 2}px;top:${ln.y - L.F / 2}px;width:${L.F}px;height:${L.F}px"><img src="${fin.thumb}" alt="" decoding="async" draggable="false">${ok}</button>`;
     }
   }
   $("gDim").innerHTML = dim;
@@ -368,11 +369,6 @@ function renderTree() {
   els.dots = Array.from($("gDots").children);
   els.thumbs = Array.from($("treeThumbs").querySelectorAll(".tn"));
   els.labels = Array.from($("treeThumbs").querySelectorAll(".lb"));
-  // The selected path loads first (play waits for it); the other branches follow.
-  clearTimeout(view.restTimer);
-  view.restTimer = setTimeout(() => {
-    for (const b of L.list) for (const k of L.lanes[b.id].keys) preload(k.src);
-  }, 1500);
   $("knob").hidden = false;
   renderChain();
 }
@@ -491,7 +487,7 @@ async function play(fromU = 0) {
   view.stop = null;
   setPlayIcon();
   setU(fromU);
-  await settle(ch.stops.filter((s) => s.u >= fromU - 0.5).map((s) => s.src), 4000);
+  await settle(ch.stops.filter((s) => s.u >= fromU - 0.5).map((s) => s.src), 1000);
   if (tok !== playTok) return;
   if (!(await wait(fromU === 0 ? 400 : 150, tok))) return;
   for (const s of ch.stops) {
@@ -657,10 +653,10 @@ function highlightPy(src) {
 
 function editViews(b, parent) {
   const at = (parent.frames || []).find((f) => Number(f.step) === Number(b.edit_step));
-  const before = at ? at.full_preview || at.preview : parent.final_image;
+  const before = at ? at.preview || at.full_preview : parent.final_image;
   return {
     final: b.final_image && parent.final_image ? { before: parent.final_image, after: b.final_image } : null,
-    draft: b.draft || b.draft_view ? { before, after: b.draft || b.draft_view } : null,
+    draft: b.draft_view || b.draft ? { before, after: b.draft_view || b.draft } : null,
     mask: b.mask_overlay || b.mask ? { after: b.mask_overlay || b.mask } : null,
     heat: b.diff_vs_parent ? { after: b.diff_vs_parent } : null,
   };
@@ -698,7 +694,7 @@ function renderEdit() {
     $("editTitle").textContent = draft.summary || draft.instruction || "";
     $("editLede").hidden = true;
     $("viewSeg").hidden = true;
-    shown = { before: state.forkTarget ? state.forkTarget.src : "", after: `${mediaUrl(draft.overlay_image || draft.draft_image)}${draft.rev ? `?t=${draft.rev}` : ""}` };
+    shown = { before: state.forkTarget ? state.forkTarget.src : "", after: `${mediaUrl(draft.overlay_image || draft.draft_image, FULL_W)}${draft.rev ? `&t=${draft.rev}` : ""}` };
     code = draft.code || "";
     if ($("draftCodeEditor").dataset.draft !== `${draft.id}:${draft.rev || 0}`) {
       $("draftCodeEditor").dataset.draft = `${draft.id}:${draft.rev || 0}`;
@@ -775,14 +771,14 @@ function branchPictures(bid) {
   const b = state.tree && state.tree.branches[bid];
   if (!b) return [];
   const items = [];
-  if (b.parent_branch && (b.draft || b.draft_view)) items.push({ key: "draft", src: mediaUrl(b.draft || b.draft_view) });
-  if (b.parent_branch && (b.mask_overlay || b.mask)) items.push({ key: "mask", src: mediaUrl(b.mask_overlay || b.mask) });
+  if (b.parent_branch && (b.draft || b.draft_view)) items.push({ key: "draft", src: mediaUrl(b.draft || b.draft_view, LIGHTBOX_W) });
+  if (b.parent_branch && (b.mask_overlay || b.mask)) items.push({ key: "mask", src: mediaUrl(b.mask_overlay || b.mask, LIGHTBOX_W) });
   for (const f of b.frames || []) {
     const fin = Number(f.step) >= (state.tree.steps || 50);
-    const src = fin ? b.final_image || f.full_preview || f.preview : f.full_preview || f.preview;
-    if (src) items.push({ key: `s${Number(f.step)}`, src: mediaUrl(src) });
+    const src = fin ? b.final_image || f.full_preview || f.preview : f.preview || f.full_preview;
+    if (src) items.push({ key: `s${Number(f.step)}`, src: mediaUrl(src, LIGHTBOX_W) });
   }
-  if (b.diff_vs_parent) items.push({ key: "heat", src: mediaUrl(b.diff_vs_parent) });
+  if (b.diff_vs_parent) items.push({ key: "heat", src: mediaUrl(b.diff_vs_parent, LIGHTBOX_W) });
   return items;
 }
 
@@ -1087,7 +1083,7 @@ function bindUI() {
       const res = await apiPost("/api/human-draft", { parent_branch: ft.branchId, edit_step: ft.step, instruction: $("humanInstrInput").value.trim() });
       state.draft = res.draft;
       $("advReentry").value = res.draft.reentry_step;
-      showStage(mediaUrl(res.draft.overlay_image || res.draft.draft_image));
+      showStage(mediaUrl(res.draft.overlay_image || res.draft.draft_image, FULL_W));
       renderEdit();
     } catch (e) {
       showError(e.message);
