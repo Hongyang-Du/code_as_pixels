@@ -13,317 +13,121 @@
 <body>
 
 <nav class="nav">
-  <div class="nav-inner">
-    <div class="nav-brand">
-      <span class="nav-title">Code as Pixels</span>
-      <span class="nav-sep">·</span>
-      <span class="nav-sub">Trajectory Studio</span>
-    </div>
-    <div class="nav-actions">
-      <span id="modeBadge" class="status-pill">Offline Explorer</span>
-      <button id="demoBtn" class="pill out" type="button">Load Demo</button>
-      <a id="exportBtn" class="pill out" href="/api/export-html" download="code_as_pixels_tree.html">Export HTML</a>
-    </div>
-  </div>
+  <span class="nav-title">Code as Pixels</span>
+  <button id="demoBtn" class="pill out" type="button" hidden>Demo</button>
+  <a id="exportBtn" class="pill out" href="/api/export-html" download="code_as_pixels_tree.html" hidden>Export</a>
 </nav>
 
-<main class="main">
+<main>
 
-  <!-- HERO / PROMPT COMPOSER -->
-  <section class="hero wrap">
-    <div class="hero-top">
-      <div>
-        <p class="eyebrow">Text-to-Image Trajectory Tree</p>
-        <h1 class="hx" id="heroTitle">Steer diffusion with code.</h1>
-        <p class="lede" id="heroSubtitle">
-          Watch an autonomous agent rewind and edit intermediate previews, or click any denoising step to guide a new branch yourself.
-        </p>
-      </div>
-      <div class="meta-chips" id="metaChips"></div>
+  <section class="hero">
+    <div class="cases" id="cases" hidden></div>
+
+    <p class="eyebrow" id="heroEyebrow" hidden>Prompt</p>
+    <h1 class="hx" id="heroTitle">Code as Pixels</h1>
+
+    <form class="bar composer" id="composer" hidden>
+      <input id="promptInput" type="text" placeholder="Describe an image" aria-label="Prompt" autocomplete="off">
+      <input id="seedInput" class="seed" type="number" value="42" min="0" max="999999" aria-label="Seed" title="Seed">
+      <button id="genBaseBtn" class="cta" type="submit">Generate</button>
+    </form>
+
+    <button id="heroDemoBtn" class="cta lone" type="button" hidden>Load demo</button>
+    <button id="errorBanner" class="err" type="button" hidden></button>
+  </section>
+
+  <section class="viewer wrap" id="viewer" hidden>
+    <div class="stage" id="stage">
+      <img id="stageA" alt="">
+      <img id="stageB" alt="">
+      <div class="stage-bar" id="stageBar" hidden><i id="progressFill"></i></div>
     </div>
 
-    <!-- Multi-Case Gallery Switcher (auto-shown when 2+ examples are present) -->
-    <div id="galleryBar" class="gallery-bar" hidden>
-      <span class="gallery-label">Examples</span>
-      <div id="galleryStrip" class="gallery-strip"></div>
+    <div class="transport">
+      <button id="playBtn" class="round" type="button" aria-label="Play"></button>
+      <output id="readout" class="readout"></output>
     </div>
 
-    <!-- Live Prompt Composer (shown in Live mode; compact prompt banner in Offline mode) -->
-    <div class="composer-card" id="composerCard">
-      <div id="liveComposer" class="composer-row" hidden>
-        <input id="promptInput" class="prompt-input" type="text"
-               placeholder="Describe the image you want to generate, e.g. Three red apples to the left of a bright blue ceramic mug on a wooden table">
-        <div class="composer-controls">
-          <label class="mini-field">
-            <span>Seed</span>
-            <input id="seedInput" type="number" value="42" min="0" max="999999">
-          </label>
-          <button id="genBaseBtn" class="pill solid" type="button">Generate Base</button>
-          <button id="heroAiBtn" class="pill ai" type="button">Let AI Take Over</button>
-        </div>
+    <div class="tree-card" id="treeCard">
+      <div class="tree" id="tree">
+        <svg id="treeSvg" aria-hidden="true"><g id="gDim"></g><g id="gLit"></g><g id="gDots"></g></svg>
+        <div id="treeThumbs"></div>
+        <i class="fork-mark" id="forkMark" hidden></i>
+        <i class="ghost" id="ghost" hidden></i>
+        <i class="knob" id="knob"></i>
       </div>
+    </div>
 
-      <div id="offlinePromptBar" class="offline-prompt" hidden>
-        <span class="offline-prompt-label">Prompt</span>
-        <p id="offlinePromptText" class="offline-prompt-text"></p>
-      </div>
+    <div class="dock" id="dock" hidden>
+      <form class="bar steer" id="steerForm">
+        <input id="humanInstrInput" type="text" placeholder="Pick a step on the tree" aria-label="Instruction" autocomplete="off" disabled>
+        <button id="advBtn" class="round sm" type="button" aria-label="Controls" aria-expanded="false">
+          <svg viewBox="0 0 16 16"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/><circle cx="10" cy="4.5" r="1.9" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="6" cy="11.5" r="1.9" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+        </button>
+        <button id="previewDraftBtn" class="btn" type="button">Preview</button>
+        <button id="forkDenoiseBtn" class="btn ink" type="submit">Fork</button>
+      </form>
+      <button id="aiBtn" class="cta" type="button">Let AI take over</button>
 
-      <div id="progressBarWrap" class="progress-wrap" hidden>
-        <div class="progress-head">
-          <span id="progressText">Working...</span>
-          <span id="progressPct" class="mono"></span>
+      <div class="adv" id="adv" hidden>
+        <div class="fseg" id="strategySeg" role="group" aria-label="Strategy">
+          <button type="button" data-strategy="filmstrip" aria-pressed="true">Rewind</button>
+          <button type="button" data-strategy="adaptive" aria-pressed="false">Adaptive</button>
+          <button type="button" data-strategy="multi-proposal" aria-pressed="false">Branch ×3</button>
         </div>
-        <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+        <input id="advReentry" class="field" type="number" min="0" max="49" placeholder="Re-entry" aria-label="Re-entry step">
+        <select id="advEps" class="field" aria-label="Noise">
+          <option value="">Noise</option>
+          <option value="fresh">Fresh</option>
+          <option value="reuse">Reuse</option>
+        </select>
+        <input id="advSdeSteps" class="field" type="number" min="0" max="5" placeholder="SDE steps" aria-label="SDE steps">
+        <input id="advEta" class="field" type="number" min="0" max="0.8" step="0.1" placeholder="Eta" aria-label="SDE eta">
       </div>
-      <div id="errorBanner" class="error-banner" hidden></div>
     </div>
   </section>
 
-  <!-- TRAJECTORY TREE CANVAS -->
-  <section class="sec-tree band">
+  <section class="edit" id="edit" hidden>
     <div class="wrap">
-      <div class="section-head">
-        <div>
-          <h2 class="h2">Diffusion Trajectory Tree</h2>
-          <p class="subcopy">Every branch shares the frozen generator. Click any branch to inspect its code, or click any intermediate step to fork a new trajectory.</p>
-        </div>
-        <div class="legend">
-          <span class="legend-item"><i class="dot dot-base"></i>Base ODE</span>
-          <span class="legend-item"><i class="dot dot-ai"></i>AI Takeover</span>
-          <span class="legend-item"><i class="dot dot-human"></i>Human Co-Pilot</span>
-        </div>
+      <h2 class="hl-head" id="editTitle"></h2>
+      <p class="lede" id="editLede" hidden></p>
+
+      <div class="fseg" id="viewSeg" role="group" aria-label="View">
+        <button type="button" data-view="final" aria-pressed="true">Result</button>
+        <button type="button" data-view="draft" aria-pressed="false">Edit</button>
+        <button type="button" data-view="mask" aria-pressed="false">Mask</button>
+        <button type="button" data-view="heat" aria-pressed="false">Change</button>
       </div>
 
-      <div class="tree-shell">
-        <div class="tree-scroll" id="treeScroll">
-          <div class="tree-stage" id="treeStage">
-            <svg class="tree-svg" id="treeSvg" aria-hidden="true"></svg>
-            <div class="tree-content" id="treeContent"></div>
+      <div class="pair">
+        <div class="tile cmp" id="cmp">
+          <img id="cmpAfter" alt="">
+          <div class="cmp-clip" id="cmpClip"><img id="cmpBefore" alt=""></div>
+          <div class="cmp-handle" id="cmpHandle">
+            <i><svg viewBox="0 0 16 16"><path d="M6 4.5 2.5 8 6 11.5M10 4.5 13.5 8 10 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
           </div>
+        </div>
+
+        <div class="tile code" id="codeTile">
+          <div class="code-actions">
+            <button id="rerunCodeBtn" class="btn" type="button" hidden>Re-run</button>
+            <button id="copyCodeBtn" class="round sm" type="button" aria-label="Copy code"></button>
+          </div>
+          <pre id="codeView"><code id="codeVal"></code></pre>
+          <textarea id="draftCodeEditor" spellcheck="false" aria-label="Code" hidden></textarea>
         </div>
       </div>
-    </div>
-  </section>
-
-  <!-- TWO-COLUMN STORYTELLING WORKBENCH -->
-  <section class="sec-work wrap">
-    <div class="workbench">
-
-      <!-- LEFT CARD: VISUAL DIFF & CURTAIN INSPECTOR -->
-      <article class="card inspector-card">
-        <div class="card-head">
-          <div>
-            <p class="card-eyebrow" id="inspBranchTag">Selected Branch</p>
-            <h3 class="h3" id="inspTitle">Base Diffusion</h3>
-          </div>
-          <div class="seg" id="viewModeSeg" role="tablist">
-            <button class="seg-btn active" data-view="final_compare" type="button">Final Diff</button>
-            <button class="seg-btn" data-view="draft_compare" type="button">Code Draft</button>
-            <button class="seg-btn" data-view="mask" type="button">Mask</button>
-            <button class="seg-btn" data-view="heatmap" type="button">Heatmap</button>
-          </div>
-        </div>
-
-        <div class="stage-box" id="visualStage">
-          <!-- Curtain compare widget -->
-          <div class="curtain" id="curtainBox">
-            <img id="curtainAfter" class="curtain-img" alt="After">
-            <div class="curtain-before-wrap" id="curtainBeforeWrap">
-              <img id="curtainBefore" class="curtain-img" alt="Before">
-            </div>
-            <div class="curtain-handle" id="curtainHandle">
-              <div class="curtain-line"></div>
-              <div class="curtain-knob" aria-hidden="true">↔</div>
-            </div>
-            <span class="img-tag tag-left" id="tagLeft">Parent</span>
-            <span class="img-tag tag-right" id="tagRight">Branch</span>
-          </div>
-
-          <!-- Single image view (Mask / Heatmap / Base) -->
-          <div class="single-img-wrap" id="singleImgWrap" hidden>
-            <img id="singleImg" alt="Preview">
-            <span class="img-tag tag-left" id="singleImgTag">Final Image</span>
-          </div>
-
-          <button id="expandStageBtn" class="expand-btn" type="button" title="View full size">⤢ Expand</button>
-        </div>
-
-        <p class="visual-caption" id="visualCaption">Drag the slider to compare how the pixel-code edit propagated through denoising.</p>
-        <div class="stat-strip" id="statStrip"></div>
-      </article>
-
-      <!-- RIGHT CARD: STORY / CODE / HUMAN STEER / AI TAKEOVER -->
-      <article class="card detail-card">
-        <div class="card-head">
-          <div class="seg seg-wide" id="panelTabSeg" role="tablist">
-            <button class="seg-btn active" data-tab="story" type="button">Story &amp; Code</button>
-            <button class="seg-btn" data-tab="human" type="button">Steer Step (Human)</button>
-            <button class="seg-btn" data-tab="ai" type="button">AI Takeover</button>
-          </div>
-        </div>
-
-        <!-- TAB 1: STORY & CODE -->
-        <div id="tabStory" class="tab-pane">
-          <div id="humanPromptBox" class="callout callout-human" hidden>
-            <span class="callout-label">Human Instruction</span>
-            <p id="humanPromptVal"></p>
-          </div>
-
-          <div class="story-block">
-            <span class="field-label">Why this branch happened</span>
-            <p id="diagnosisVal" class="story-text">Select any branch on the tree above to inspect its diagnosis and code.</p>
-          </div>
-
-          <div id="planBlock" class="story-block" hidden>
-            <span class="field-label">Code Plan</span>
-            <p id="planVal" class="story-text muted"></p>
-          </div>
-
-          <div id="codeBlock" class="code-wrap" hidden>
-            <div class="code-head">
-              <span class="mono">edit_image.py</span>
-              <button id="copyCodeBtn" class="pill-xs out" type="button">Copy</button>
-            </div>
-            <pre class="code-pre"><code id="codeVal"></code></pre>
-          </div>
-
-          <div id="baseNote" class="empty-note" hidden>
-            This is the untouched baseline trajectory. Click any intermediate step in the tree above to fork a human-guided branch, or let AI take over.
-          </div>
-        </div>
-
-        <!-- TAB 2: HUMAN CO-PILOT STEERING -->
-        <div id="tabHuman" class="tab-pane" hidden>
-          <div class="fork-target" id="forkTargetCard">
-            <img id="forkThumb" class="fork-thumb" alt="Selected step preview">
-            <div>
-              <span class="field-label">Paused Checkpoint</span>
-              <p class="fork-target-title" id="forkTargetTitle">Click any intermediate step on the tree</p>
-              <p class="fork-target-sub" id="forkTargetSub">Select a step with cached latents to guide a new branch from there.</p>
-            </div>
-          </div>
-
-          <div id="offlineHumanNotice" class="callout callout-neutral" hidden>
-            <span class="callout-label">Offline Explorer Mode</span>
-            <p>Start the studio with <code class="inline-code">code-as-pixels studio --live --backbone flux</code> on a GPU machine to write new instructions and denoise new branches live.</p>
-          </div>
-
-          <label class="field-label" for="humanInstrInput">Additional instruction for the agent</label>
-          <textarea id="humanInstrInput" class="textarea" rows="3"
-            placeholder="e.g. Change the leftmost apple to green and add a small silver spoon beside the mug"></textarea>
-
-          <div class="chip-row" id="suggestionChips">
-            <button class="chip" type="button" data-text="Recolor the main object on the left to emerald green">Recolor left object</button>
-            <button class="chip" type="button" data-text="Add a small matching object on the right side">Add missing object</button>
-            <button class="chip" type="button" data-text="Remove the extra object in the background cleanly">Remove extra object</button>
-          </div>
-
-          <details class="adv-details">
-            <summary>Advanced diffusion controls</summary>
-            <div class="adv-grid">
-              <label class="adv-field">
-                <span>Re-entry step (0 = auto)</span>
-                <input id="advReentry" type="number" value="0" min="0" max="49">
-              </label>
-              <label class="adv-field">
-                <span>Noise mode</span>
-                <select id="advEps">
-                  <option value="">Auto (agent chooses)</option>
-                  <option value="fresh">Fresh masked noise</option>
-                  <option value="reuse">Reuse existing noise</option>
-                </select>
-              </label>
-              <label class="adv-field">
-                <span>SDE steps (0–5)</span>
-                <input id="advSdeSteps" type="number" value="" placeholder="auto" min="0" max="5">
-              </label>
-              <label class="adv-field">
-                <span>SDE eta (0–0.8)</span>
-                <input id="advEta" type="number" step="0.1" value="" placeholder="auto" min="0" max="0.8">
-              </label>
-            </div>
-          </details>
-
-          <div class="btn-row">
-            <button id="previewDraftBtn" class="pill out" type="button">Preview Code Draft (~2s)</button>
-            <button id="forkDenoiseBtn" class="pill human" type="button">Fork &amp; Denoise Branch</button>
-          </div>
-
-          <!-- Draft Preview & Live Editable Code Sandbox -->
-          <div id="draftPreviewBox" class="draft-box" hidden>
-            <div class="draft-top">
-              <img id="draftPreviewImg" class="draft-img" alt="Code draft preview">
-              <div>
-                <span class="callout-label">Pixel Code Draft Ready</span>
-                <p id="draftSummary" class="draft-summary"></p>
-                <p id="draftMeta" class="mono muted-sm"></p>
-              </div>
-            </div>
-            <div class="code-head">
-              <span class="mono">Editable edit_image.py</span>
-              <button id="rerunCodeBtn" class="pill-xs out" type="button">Re-run Code</button>
-            </div>
-            <textarea id="draftCodeEditor" class="code-editor mono" rows="8"></textarea>
-          </div>
-        </div>
-
-        <!-- TAB 3: AUTONOMOUS AI TAKEOVER -->
-        <div id="tabAi" class="tab-pane" hidden>
-          <p class="story-text">
-            Let the vision-language agent inspect the entire denoising filmstrip of the selected branch, diagnose prompt violations, decide when to rewind, write pixel code, and grow the trajectory tree automatically.
-          </p>
-
-          <div class="strategy-cards" id="aiStrategyCards">
-            <label class="strat-card selected">
-              <input type="radio" name="aiStrategy" value="filmstrip" checked>
-              <div>
-                <strong>Filmstrip Rewind (2 rounds)</strong>
-                <p>Inspects cached previews + final image, rewinds to the best step, repairs pixels, and optionally refines a second time.</p>
-              </div>
-            </label>
-            <label class="strat-card">
-              <input type="radio" name="aiStrategy" value="multi-proposal">
-              <div>
-                <strong>Multi-Proposal Tree (3 parallel branches)</strong>
-                <p>Spawns 3 distinct strategies (early structural, mid patch, late detail) as sibling branches and selects the strongest result.</p>
-              </div>
-            </label>
-          </div>
-
-          <div class="btn-row">
-            <button id="runAiTakeoverBtn" class="pill ai" type="button">Run AI Takeover from Selected Branch</button>
-          </div>
-          <p class="muted-sm" id="aiBranchHint">Target branch: Base Diffusion</p>
-        </div>
-
-      </article>
     </div>
   </section>
 
 </main>
 
-<footer class="footer wrap">
-  <span>Code as Pixels · Closed-Loop Programmatic Pixel Control for Frozen Flow-Matching Models</span>
-  <span class="mono">tree.json compatible</span>
-</footer>
-
-<!-- Full-Resolution Lightbox Viewer (click ⤢ or double-click any image) -->
-<div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Image preview">
-  <div class="lightbox-bar">
-    <div>
-      <span id="lbTitle" class="lb-title">Preview</span>
-      <span id="lbSub" class="lb-sub mono"></span>
-    </div>
-    <div class="lb-actions">
-      <button id="lbPrev" class="pill-xs out" type="button">← Prev</button>
-      <button id="lbNext" class="pill-xs out" type="button">Next →</button>
-      <button id="lbClose" class="pill-xs solid-xs" type="button">Close (Esc)</button>
-    </div>
-  </div>
-  <div class="lightbox-body" id="lbBody">
-    <img id="lbImg" class="lightbox-img" alt="Full resolution preview">
-  </div>
-</div>
+<dialog class="film" id="lightbox" aria-label="Image">
+  <img id="lbImg" alt="">
+  <button id="lbPrev" class="film-btn film-prev" type="button" aria-label="Previous"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>
+  <button id="lbNext" class="film-btn film-next" type="button" aria-label="Next"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>
+  <button id="lbClose" class="film-btn film-x" type="button" aria-label="Close"><svg viewBox="0 0 16 16"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button>
+</dialog>
 
 <script src="app.js" defer></script>
 </body>

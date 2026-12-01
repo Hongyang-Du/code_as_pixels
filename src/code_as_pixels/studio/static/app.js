@@ -1,4 +1,4 @@
-/* Code as Pixels — SuperMimic-style Interactive Trajectory Tree Studio */
+/* Code as Pixels — Trajectory Studio */
 
 const state = {
   live: false,
@@ -8,659 +8,828 @@ const state = {
   activeCase: null,
   staticGallery: null,
   tree: null,
-  selectedBranch: null,
-  forkTarget: null, // { branchId, step, preview, sigma, hasLatent }
-  activeDraft: null,
-  visualMode: "final_compare", // final_compare | draft_compare | mask | heatmap
-  panelTab: "story", // story | human | ai
-  curtainPct: 50,
+  selected: null,
+  forkTarget: null, // { branchId, step, src }
+  draft: null,
+  view: "final", // final | draft | mask | heat
+  strategy: "filmstrip",
 };
 
+// What is on screen right now: tree geometry, the lit path, and where the playhead is.
+const view = { L: null, chain: null, u: 0, stop: null, hover: null, playing: false, key: "", pendingSelect: null, sweep: false };
+
 const $ = (id) => document.getElementById(id);
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const IS_STATIC = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__);
 
-function mediaUrl(rel) {
+const ICON = {
+  play: '<svg viewBox="0 0 16 16"><path d="M4.5 2.6v10.8L13.4 8z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>',
+  ai: '<svg viewBox="0 0 16 16"><path d="M8 1.5C8.5 5.5 10.5 7.5 14.5 8 10.5 8.5 8.5 10.5 8 14.5 7.5 10.5 5.5 8.5 1.5 8 5.5 7.5 7.5 5.5 8 1.5z" fill="currentColor"/></svg>',
+  human: '<svg viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.7" fill="currentColor"/><path d="M2.8 14c0-3 2.3-4.9 5.2-4.9s5.2 1.9 5.2 4.9z" fill="currentColor"/></svg>',
+  check: '<svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+  copy: '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M10.5 3.5v-.2c0-.7-.6-1.3-1.3-1.3H3.8c-.7 0-1.3.6-1.3 1.3v5.4c0 .7.6 1.3 1.3 1.3H4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>',
+};
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+// `w` asks the server for a JPEG no wider than that; without it you get the original file.
+function mediaUrl(rel, w) {
   if (!rel) return "";
-  if (rel.startsWith("data:") || rel.startsWith("http") || rel.startsWith("/")) return rel;
-  if (state.activeCase) return `/media-case/${encodeURIComponent(state.activeCase)}/${rel}`;
-  return `/media/${rel}`;
+  if (rel.startsWith("data:") || rel.startsWith("http")) return rel;
+  const q = w ? `?w=${w}` : "";
+  if (rel.startsWith("/")) return rel.startsWith("/media") && !rel.includes("?") ? rel + q : rel;
+  if (state.activeCase) return `/media-case/${encodeURIComponent(state.activeCase)}/${rel}${q}`;
+  return `/media/${rel}${q}`;
 }
 
-function phaseLabel(step, T) {
-  const frac = step / Math.max(1, T);
-  if (step >= T) return "Final Render";
-  if (frac <= 0.35) return "Layout & Count";
-  if (frac <= 0.65) return "Structure & Form";
-  return "Color & Detail";
+const THUMB_W = 192;
+const FRAME_W = 512;
+const FULL_W = 1024;
+
+const loading = new Map();
+function preload(src) {
+  if (!src) return Promise.resolve();
+  if (!loading.has(src)) {
+    loading.set(src, new Promise((res) => {
+      const im = new Image();
+      im.onload = im.onerror = () => res();
+      im.src = src;
+    }));
+  }
+  return loading.get(src);
 }
+
+function settle(srcs, ms) {
+  return Promise.race([Promise.all(srcs.map(preload)), new Promise((res) => setTimeout(res, ms))]);
+}
+
+function hasTree() {
+  return Boolean(state.tree && Object.keys(state.tree.branches || {}).length);
+}
+
+/* ---------- Step 0 is Gaussian noise: drawn here, seeded like the run ---------- */
+
+const noiseCache = {};
+function noiseUrl(seed) {
+  const key = String(seed ?? 0);
+  if (noiseCache[key]) return noiseCache[key];
+  let a = (Number(seed) || 0) + 0x9e3779b9;
+  const rnd = () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // Coarse grain, enlarged: reads as noise at thumbnail size and on the full stage.
+  const n = 64;
+  const small = document.createElement("canvas");
+  small.width = small.height = n;
+  const sctx = small.getContext("2d");
+  const img = sctx.createImageData(n, n);
+  for (let i = 0; i < img.data.length; i += 4) {
+    for (let k = 0; k < 3; k++) img.data[i + k] = 128 + (rnd() + rnd() + rnd() - 1.5) * 150;
+    img.data[i + 3] = 255;
+  }
+  sctx.putImageData(img, 0, 0);
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, 512, 512);
+  return (noiseCache[key] = c.toDataURL("image/png"));
+}
+
+/* ---------- Tree model ---------- */
 
 function orderedBranches(tree) {
-  const bs = Object.values(tree.branches || {});
-  const byParent = {};
-  for (const b of bs) {
-    const p = b.parent_branch || "__root__";
-    (byParent[p] = byParent[p] || []).push(b);
+  const all = Object.values(tree.branches || {});
+  const kids = {};
+  for (const b of all) {
+    const p = b.parent_branch && tree.branches[b.parent_branch] ? b.parent_branch : "__root__";
+    (kids[p] = kids[p] || []).push(b);
   }
+  // Later forks sit closer to their parent, so earlier forks drop past them without crossing.
   const out = [];
-  function dfs(pid) {
-    for (const b of byParent[pid] || []) {
+  const walk = (pid) => {
+    const list = (kids[pid] || []).slice().sort((a, c) => Number(c.edit_step ?? 0) - Number(a.edit_step ?? 0));
+    for (const b of list) {
       out.push(b);
-      dfs(b.id);
+      walk(b.id);
     }
-  }
-  dfs("__root__");
-  for (const b of bs) {
-    if (!out.includes(b)) out.push(b);
-  }
+  };
+  walk("__root__");
   return out;
 }
 
-function collectColumns(tree, branches) {
+function chainOf(tree, id) {
+  const chain = [];
+  let b = tree.branches[id];
+  while (b) {
+    chain.unshift(b);
+    b = b.parent_branch ? tree.branches[b.parent_branch] : null;
+  }
+  return chain;
+}
+
+let measurePath = null;
+
+// A fork's connector: its path, its length, and a point at any fraction along it.
+function linkGeom(x1, y1, d) {
+  if (!measurePath) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "0");
+    svg.setAttribute("height", "0");
+    svg.style.position = "absolute";
+    measurePath = document.createElementNS(ns, "path");
+    svg.appendChild(measurePath);
+    document.body.appendChild(svg);
+  }
+  measurePath.setAttribute("d", d);
+  const len = measurePath.getTotalLength();
+  const N = 48;
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const p = measurePath.getPointAtLength((len * i) / N);
+    pts.push({ x: p.x, y: p.y });
+  }
+  const at = (t) => {
+    const f = Math.max(0, Math.min(1, t)) * N;
+    const i = Math.min(N - 1, Math.floor(f));
+    const a = pts[i];
+    const b = pts[i + 1];
+    return { x: a.x + (b.x - a.x) * (f - i), y: a.y + (b.y - a.y) * (f - i) };
+  };
+  return { x1, y1, d, len, at };
+}
+
+function layout(tree, W) {
   const T = tree.steps || 50;
-  const s = new Set();
-  for (const b of branches) {
-    for (const f of b.frames || []) s.add(Number(f.step));
-    if (b.edit_step != null) s.add(Number(b.edit_step));
-    if (b.reentry_step != null && b.reentry_step > 0) s.add(Number(b.reentry_step));
-  }
-  s.add(T);
-  return Array.from(s).sort((a, b) => a - b);
-}
+  const sig = Array.isArray(tree.sigmas) && tree.sigmas.length > T && tree.sigmas[0] > 0 ? tree.sigmas : null;
+  // Half linear in step, half linear in noise level: late steps, where edits land, get room.
+  const frac = (k) => {
+    const lin = k / T;
+    return sig ? 0.5 * lin + 0.5 * (1 - sig[Math.round(k)] / sig[0]) : lin;
+  };
+  const F = W >= 600 ? 88 : W >= 440 ? 68 : 52;
+  const D = Math.round(F * 0.72);
+  const pitch = F + (W >= 600 ? 30 : 20);
+  const pad = 10;
+  const xL = D / 2 + 6;
+  const xR = W - F / 2 - 6;
+  const x = (k) => xL + frac(Math.max(0, Math.min(T, Number(k) || 0))) * (xR - xL);
 
-/* ---------- Rendering: Header & Mode ---------- */
-
-function renderHeader() {
-  const badge = $("modeBadge");
-  if (state.live) {
-    badge.textContent = `Live GPU · ${(state.config.backbone || "flux").toUpperCase()}`;
-    badge.classList.add("live");
-  } else {
-    badge.textContent = "Offline Explorer";
-    badge.classList.remove("live");
-  }
-
-  $("liveComposer").hidden = !state.live;
-  $("offlinePromptBar").hidden = state.live;
-  $("offlineHumanNotice").hidden = state.live;
-  const isStatic = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__);
-  $("exportBtn").hidden = isStatic;
-  $("demoBtn").hidden = isStatic || state.cases.length > 0;
-
-  renderGalleryBar();
-
-  const tree = state.tree;
-  if (!tree || !tree.prompt) {
-    $("offlinePromptText").textContent = "No trajectory loaded yet. Click 'Load Demo' to explore an interactive example.";
-    $("metaChips").innerHTML = "";
-    return;
-  }
-
-  $("offlinePromptText").textContent = `“${tree.prompt}”`;
-  if (state.live && !$("promptInput").value) {
-    $("promptInput").value = tree.prompt;
-  }
-  const nBranches = Object.keys(tree.branches || {}).length;
-  const chips = [
-    (tree.backbone || "flux").toUpperCase(),
-    `${tree.steps || 50} steps`,
-    `Seed ${tree.seed ?? 42}`,
-    `${nBranches} branch${nBranches === 1 ? "" : "es"}`,
-  ];
-  $("metaChips").innerHTML = chips.map((c) => `<span class="meta-chip">${c}</span>`).join("");
-
-  const disabled = !state.live || state.busy;
-  $("genBaseBtn").disabled = disabled;
-  $("heroAiBtn").disabled = disabled || !tree.root_branch;
-  $("runAiTakeoverBtn").disabled = disabled || !state.selectedBranch;
-  $("previewDraftBtn").disabled = disabled || !state.forkTarget || !state.forkTarget.hasLatent;
-  $("forkDenoiseBtn").disabled = disabled || !state.forkTarget || !state.forkTarget.hasLatent;
-}
-
-function renderGalleryBar() {
-  const bar = $("galleryBar");
-  const strip = $("galleryStrip");
-  if (!state.cases || state.cases.length < 2) {
-    bar.hidden = true;
-    return;
-  }
-  bar.hidden = false;
-  strip.innerHTML = state.cases
-    .map((c) => {
-      const act = c.id === state.activeCase ? "active" : "";
-      return `
-        <button class="gallery-card ${act}" type="button" data-case-id="${escapeHtml(c.id)}">
-          <img class="gallery-thumb" src="${c.thumb}" alt="${escapeHtml(c.prompt)}">
-          <div>
-            <div class="gallery-title">${escapeHtml(c.prompt)}</div>
-            <div class="gallery-meta">${escapeHtml((c.backbone || "flux").toUpperCase())} · ${c.n_branches} branches</div>
-          </div>
-        </button>`;
-    })
-    .join("");
-  strip.querySelectorAll("[data-case-id]").forEach((btn) => {
-    btn.addEventListener("click", () => switchCase(btn.dataset.caseId));
+  const list = orderedBranches(tree);
+  const lanes = {};
+  list.forEach((b, i) => {
+    const root = !(b.parent_branch && tree.branches[b.parent_branch]);
+    const start = root ? 0 : Number(b.reentry_step ?? b.edit_step ?? 0);
+    const startSrc = root ? noiseUrl(tree.seed) : mediaUrl(b.draft_view || b.draft || "", FRAME_W);
+    const startThumb = root ? startSrc : mediaUrl(b.draft_view || b.draft || "", THUMB_W);
+    const hasStart = Boolean(startSrc);
+    const xs = x(start);
+    const keys = (b.frames || [])
+      .filter((f) => f.preview || f.full_preview)
+      .map((f) => {
+        const step = Number(f.step);
+        const fin = step >= T;
+        return {
+          step,
+          fin,
+          x: fin ? xR : x(step),
+          src: fin ? mediaUrl(b.final_image || f.full_preview || f.preview, FULL_W) : mediaUrl(f.preview || f.full_preview, FRAME_W),
+          thumb: mediaUrl(f.preview || f.full_preview, THUMB_W),
+          latent: Boolean(f.has_latent),
+        };
+      })
+      .sort((a, c) => a.step - c.step);
+    lanes[b.id] = { b, i, root, start, startSrc, startThumb, hasStart, xs, x0: hasStart ? xs + D / 2 : xs, x1: xR - F / 2, y: pad + F / 2 + i * pitch, keys };
   });
+  for (const b of list) {
+    const ln = lanes[b.id];
+    if (ln.root) continue;
+    const p = lanes[b.parent_branch];
+    const x1 = x(b.edit_step);
+    const y1 = p.y;
+    // A straight drop would run behind any fork picture sitting in a lane between parent and child.
+    const lo = Math.min(x1, ln.xs) - 4;
+    const hi = Math.max(x1, ln.xs) + 4;
+    const blockers = list
+      .map((o) => lanes[o.id])
+      .filter((l) => l.i > p.i && l.i < ln.i && l.hasStart && l.xs + D / 2 + 6 > lo && l.xs - D / 2 - 6 < hi);
+    if (blockers.length) {
+      // Swing left of them, run down, and enter the child's picture from its side.
+      const xt = Math.max(4, Math.min(ln.xs, ...blockers.map((l) => l.xs)) - D / 2 - 24);
+      const h = pitch * 0.7;
+      const r = 14;
+      const left = Math.max(xt + r, ln.hasStart ? ln.xs - D / 2 : ln.xs);
+      ln.link = linkGeom(x1, y1, `M${x1} ${y1}C${x1} ${y1 + h * 0.6} ${xt} ${y1 + h * 0.4} ${xt} ${y1 + h}V${ln.y - r}Q${xt} ${ln.y} ${xt + r} ${ln.y}H${left}`);
+    } else {
+      const y2 = ln.y - (ln.hasStart ? D / 2 : 0);
+      const ym = y1 + (y2 - y1) * 0.62;
+      ln.link = linkGeom(x1, y1, Math.abs(x1 - ln.xs) < 1 ? `M${x1} ${y1}V${y2}` : `M${x1} ${y1}C${x1} ${ym} ${ln.xs} ${ym} ${ln.xs} ${y2}`);
+    }
+  }
+  return { T, W, H: 2 * pad + F + Math.max(0, list.length - 1) * pitch, F, D, pitch, x, xR, list, lanes };
 }
 
-async function switchCase(caseId) {
-  if (!caseId || caseId === state.activeCase || state.busy) return;
-  state.selectedBranch = null;
-  state.forkTarget = null;
-  state.activeDraft = null;
-  $("draftPreviewBox").hidden = true;
-  if (state.staticGallery && state.staticGallery[caseId]) {
-    state.activeCase = caseId;
-    applyPayload({
-      live: false,
-      busy: false,
-      config: {},
-      active_case: caseId,
-      cases: state.cases,
-      tree: state.staticGallery[caseId],
-    });
-    return;
-  }
-  try {
-    const data = await apiPost("/api/switch-case", { case_id: caseId });
-    applyPayload(data);
-  } catch (e) {
-    showError(e.message);
-  }
+// The lit path from noise to the selected branch's final image, measured in pixels of travel (u).
+function buildChain(L, tree, id) {
+  const chain = chainOf(tree, id).filter((b) => L.lanes[b.id]);
+  const segs = [];
+  const stops = [];
+  let u = 0;
+  chain.forEach((b, i) => {
+    const ln = L.lanes[b.id];
+    const next = chain[i + 1];
+    const xEnd = next ? L.lanes[next.id].link.x1 : ln.x1;
+    const x0 = Math.min(ln.x0, xEnd);
+    const rail = { kind: "rail", bid: b.id, author: b.author, x0, x1: xEnd, y: ln.y, u0: u, len: xEnd - x0 };
+    segs.push(rail);
+    const onRail = (kx) => u + Math.max(0, Math.min(rail.len, kx - x0));
+    if (i === 0) stops.push({ u: 0, kind: "noise", bid: b.id, step: 0, src: ln.startSrc });
+    const lastStep = next ? Number(next.edit_step) : Infinity;
+    for (const k of ln.keys) {
+      if (k.step > lastStep || k.fin) continue;
+      stops.push({ u: onRail(k.x), kind: "frame", bid: b.id, step: k.step, src: k.src });
+    }
+    u += rail.len;
+    if (next) {
+      const nl = L.lanes[next.id];
+      segs.push({ kind: "link", bid: next.id, author: next.author, link: nl.link, u0: u, len: nl.link.len });
+      u += nl.link.len;
+      if (nl.hasStart) stops.push({ u, kind: "draft", bid: next.id, step: Number(next.edit_step), src: nl.startSrc });
+    } else {
+      const fin = ln.keys.find((k) => k.fin);
+      const src = fin ? fin.src : mediaUrl(b.final_image, FULL_W);
+      if (src) stops.push({ u, kind: "final", bid: b.id, step: L.T, src });
+    }
+  });
+  return { chain, segs, stops, total: u };
 }
 
-/* ---------- Rendering: Interactive Trajectory Tree + SVG Connectors ---------- */
+function pointAt(ch, u) {
+  let seg = ch.segs[0];
+  for (const s of ch.segs) if (u >= s.u0) seg = s;
+  const d = Math.max(0, Math.min(seg.len, u - seg.u0));
+  if (seg.kind === "rail") return { x: seg.x0 + d, y: seg.y };
+  return seg.link.at(seg.len ? d / seg.len : 1);
+}
+
+/* ---------- Stage ---------- */
+
+const stage = { top: null, src: "", tok: 0 };
+
+function showStage(src) {
+  if (!src || src === stage.src) return;
+  stage.src = src;
+  const a = $("stageA");
+  const b = $("stageB");
+  const next = stage.top === a ? b : a;
+  const tok = ++stage.tok;
+  const swap = () => {
+    if (tok !== stage.tok) return;
+    next.classList.add("on");
+    if (stage.top && stage.top !== next) stage.top.classList.remove("on");
+    stage.top = next;
+  };
+  next.onload = swap;
+  next.src = src;
+  if (next.complete && next.naturalWidth) swap();
+}
+
+function present(item) {
+  if (!item) return;
+  showStage(item.src);
+  $("readout").innerHTML = item.kind === "draft" ? "Code" : `<span>Step</span>${item.step}`;
+}
+
+/* ---------- Tree rendering ---------- */
+
+const els = { lit: [], dots: [], thumbs: [], labels: [] };
 
 function renderTree() {
-  const content = $("treeContent");
-  const svg = $("treeSvg");
-  const tree = state.tree;
-  if (!tree || !Object.keys(tree.branches || {}).length) {
-    content.innerHTML = `<div class="empty-note" style="margin:24px 0">No trajectory yet. Enter a prompt above and click <strong>Generate Base</strong>, or click <strong>Load Demo</strong>.</div>`;
-    svg.innerHTML = "";
+  const el = $("tree");
+  if (!hasTree()) {
+    view.L = view.chain = null;
+    el.style.height = "0px";
+    $("gDim").innerHTML = $("gLit").innerHTML = $("gDots").innerHTML = $("treeThumbs").innerHTML = "";
+    $("knob").hidden = true;
     return;
   }
-
-  const branches = orderedBranches(tree);
-  const cols = collectColumns(tree, branches);
-  const T = tree.steps || 50;
-  const gridCols = `210px repeat(${cols.length}, minmax(108px, 1fr))`;
-
-  let html = `<div class="ruler" style="grid-template-columns:${gridCols}">`;
-  html += `<div class="ruler-label">Branch</div>`;
-  for (const k of cols) {
-    const sig = tree.sigmas && tree.sigmas[k] != null ? `σ=${Number(tree.sigmas[k]).toFixed(2)}` : "";
-    html += `<div class="ruler-tick"><div class="ruler-step">${k >= T ? "Final" : `Step ${k}`}</div><div class="ruler-phase">${k >= T ? `t=${T}` : sig || phaseLabel(k, T)}</div></div>`;
-  }
-  html += `</div>`;
-
-  for (const b of branches) {
-    const isSel = b.id === state.selectedBranch;
-    const parent = b.parent_branch ? tree.branches[b.parent_branch] : null;
-    const isHumanOnAi = b.author === "human" && parent && parent.author === "ai";
-    const isAiOnHuman = b.author === "ai" && parent && parent.author === "human";
-    const badgeCls = isHumanOnAi || isAiOnHuman
-      ? "badge-collab"
-      : b.author === "ai"
-      ? "badge-ai"
-      : b.author === "human"
-      ? "badge-human"
-      : "badge-base";
-    const authorLbl = isHumanOnAi
-      ? "Human × AI"
-      : isAiOnHuman
-      ? "AI × Human"
-      : b.author === "ai"
-      ? "AI"
-      : b.author === "human"
-      ? "Human"
-      : "Base";
-    const star = b.winner || b.ai_accepted ? `<span class="branch-badge badge-star">★ Selected</span>` : "";
-    const stepMeta =
-      b.parent_branch != null
-        ? `from ${parent ? parent.label : b.parent_branch} · t${b.edit_step} → t${b.reentry_step}`
-        : `t0 → t${T} · ${b.nfe || T} NFE`;
-
-    html += `<div class="branch-row author-${b.author} ${isSel ? "selected" : ""}" data-branch="${b.id}" style="grid-template-columns:${gridCols}">`;
-    html += `
-      <div class="branch-meta" data-select-branch="${b.id}">
-        <div class="branch-badge-row">
-          <span class="branch-badge ${badgeCls}">${authorLbl} · ${b.label}</span>
-          ${star}
-        </div>
-        <div class="branch-summary">${escapeHtml(b.short_summary || b.label)}</div>
-        <div class="branch-sub">${escapeHtml(stepMeta)}</div>
-      </div>`;
-
-    const frameByStep = {};
-    for (const f of b.frames || []) frameByStep[Number(f.step)] = f;
-    const renderedSteps = (b.frames || []).filter((f) => f.preview).map((f) => Number(f.step)).sort((a, c) => a - c);
-    const hasDraftEntry =
-      b.parent_branch != null && !frameByStep[Number(b.reentry_step)] && Boolean(b.draft_view || b.draft);
-    const calloutStep =
-      b.parent_branch != null
-        ? hasDraftEntry
-          ? Number(b.reentry_step)
-          : renderedSteps.length
-          ? renderedSteps[0]
-          : T
-        : null;
-
-    for (const k of cols) {
-      const f = frameByStep[k];
-      html += `<div class="node-cell" data-node="${b.id}:${k}">`;
-      if (f && f.preview) {
-        const isFinal = k >= T;
-        const isTarget = state.forkTarget && state.forkTarget.branchId === b.id && state.forkTarget.step === k;
-        const cls = [
-          "step-card",
-          isFinal ? "is-final" : "",
-          isFinal && isSel ? `selected-final author-${b.author}` : "",
-          isTarget ? "is-fork-target" : "",
-        ].join(" ");
-        const hoverText = isFinal ? "Inspect" : state.live && f.has_latent ? "+ Steer here" : "Inspect step";
-        html += `
-          <div class="${cls}" data-click-node="${b.id}" data-step="${k}">
-            <img src="${mediaUrl(f.preview)}" alt="${b.label} step ${k}" loading="lazy">
-            <button class="step-zoom-btn" type="button" title="Zoom full size" data-zoom-branch="${b.id}" data-zoom-step="${k}">⤢</button>
-            <span class="step-hover-pill">${hoverText}</span>
-          </div>`;
-        if (calloutStep !== null && k === calloutStep) {
-          const pillCls = isHumanOnAi || isAiOnHuman ? "code-pill-collab" : b.author === "human" ? "code-pill-human" : "code-pill-ai";
-          const verb = b.reentry_step < b.edit_step ? `Rewind t${b.edit_step}→t${b.reentry_step}` : `Fork @ t${b.edit_step}`;
-          const reviseText = (b.short_summary || b.instruction || b.label).trim();
-          html += `
-            <div class="fork-callout ${pillCls}" data-select-branch="${b.id}" title="${escapeHtml(b.instruction || b.diagnosis || reviseText)}">
-              <span class="fork-callout-meta">&lt;/&gt; ${authorLbl} · ${verb}</span>
-              <span class="fork-callout-text">${escapeHtml(reviseText)}</span>
-            </div>`;
-        }
-      } else if (b.parent_branch != null && k === Number(b.reentry_step) && !frameByStep[k] && b.draft_view) {
-        // Show the code draft thumbnail right at the re-entry step when the branch has no separate preview at reentry_step!
-        const pillCls = isHumanOnAi || isAiOnHuman ? "code-pill-collab" : b.author === "human" ? "code-pill-human" : "code-pill-ai";
-        const verb = b.reentry_step < b.edit_step ? `Rewind t${b.edit_step}→t${b.reentry_step}` : `Code @ t${b.edit_step}`;
-        const reviseText = (b.short_summary || b.instruction || b.label).trim();
-        html += `
-          <div class="step-card" data-select-branch="${b.id}" data-draft-zoom="${b.id}">
-            <img src="${mediaUrl(b.draft_view || b.draft)}" alt="${b.label} code draft" loading="lazy">
-            <button class="step-zoom-btn" type="button" title="Zoom code draft" data-zoom-draft="${b.id}">⤢</button>
-            <span class="step-hover-pill">Code Draft</span>
-          </div>
-          <div class="fork-callout ${pillCls}" data-select-branch="${b.id}" title="${escapeHtml(b.instruction || b.diagnosis || reviseText)}">
-            <span class="fork-callout-meta">&lt;/&gt; ${authorLbl} · ${verb}</span>
-            <span class="fork-callout-text">${escapeHtml(reviseText)}</span>
-          </div>`;
-      }
-      html += `</div>`;
-    }
-    html += `</div>`;
-  }
-
-  content.innerHTML = html;
-
-  // Bind click events
-  content.querySelectorAll("[data-select-branch]").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      selectBranch(el.dataset.selectBranch);
-    });
-  });
-
-  content.querySelectorAll("[data-click-node]").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const bid = el.dataset.clickNode;
-      const step = Number(el.dataset.step);
-      selectBranch(bid);
-      if (step < T) {
-        selectForkTarget(bid, step);
-        setPanelTab("human");
-      } else {
-        setPanelTab("story");
-      }
-    });
-    el.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-      openBranchLightbox(el.dataset.clickNode, Number(el.dataset.step));
-    });
-  });
-
-  content.querySelectorAll("[data-zoom-branch]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openBranchLightbox(btn.dataset.zoomBranch, Number(btn.dataset.zoomStep));
-    });
-  });
-
-  content.querySelectorAll("[data-zoom-draft]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openBranchLightbox(btn.dataset.zoomDraft, "draft");
-    });
-  });
-
-  content.querySelectorAll("[data-draft-zoom]").forEach((el) => {
-    el.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-      openBranchLightbox(el.dataset.draftZoom, "draft");
-    });
-  });
-
-  requestAnimationFrame(() => drawConnectors(branches));
-}
-
-function drawConnectors(branches) {
+  const W = Math.floor(el.clientWidth);
+  if (W <= 0) return;
+  const L = (view.L = layout(state.tree, W));
   const svg = $("treeSvg");
-  const stage = $("treeStage");
-  if (!stage) return;
-  const sRect = stage.getBoundingClientRect();
-  svg.setAttribute("viewBox", `0 0 ${sRect.width} ${sRect.height}`);
-  svg.setAttribute("width", sRect.width);
-  svg.setAttribute("height", sRect.height);
+  el.style.height = `${L.H}px`;
+  el.style.setProperty("--bd", L.F >= 88 ? "24px" : "18px");
+  el.style.setProperty("--lbs", L.F >= 88 ? "15px" : "13px");
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", L.H);
+  svg.setAttribute("viewBox", `0 0 ${W} ${L.H}`);
 
-  const paths = [];
-  const centerOf = (bid, step) => {
-    const el = stage.querySelector(`[data-node="${bid}:${step}"] .step-card`) || stage.querySelector(`[data-node="${bid}:${step}"]`);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return { x: r.left - sRect.left + r.width / 2, y: r.top - sRect.top + r.height / 2, r };
-  };
-
-  for (const b of branches) {
-    const isSel = b.id === state.selectedBranch;
-    const stroke = b.author === "ai" ? "#0071e3" : b.author === "human" ? "#0f766e" : "#8e8e93";
-    const railW = isSel ? 2.8 : 2.2;
-    const forkW = isSel ? 3.2 : 2.5;
-    const frameSteps = (b.frames || []).filter((f) => f.preview).map((f) => Number(f.step));
-    const hasDraftEntry =
-      b.parent_branch != null && !frameSteps.includes(Number(b.reentry_step)) && Boolean(b.draft_view || b.draft);
-    const allSteps = Array.from(new Set(hasDraftEntry ? [Number(b.reentry_step), ...frameSteps] : frameSteps)).sort(
-      (a, c) => a - c
-    );
-
-    // Horizontal rail connecting every rendered node on this branch
-    for (let i = 0; i + 1 < allSteps.length; i++) {
-      const p1 = centerOf(b.id, allSteps[i]);
-      const p2 = centerOf(b.id, allSteps[i + 1]);
-      if (p1 && p2) {
-        paths.push(
-          `<line x1="${p1.x + p1.r.width / 2}" y1="${p1.y}" x2="${p2.x - p2.r.width / 2}" y2="${p2.y}" stroke="${stroke}" stroke-width="${railW}" stroke-opacity="${isSel ? 0.85 : 0.45}" stroke-linecap="round" />`
-        );
-      }
+  let dim = "";
+  let dots = "";
+  let thumbs = "";
+  for (const b of L.list) {
+    const ln = L.lanes[b.id];
+    const id = escapeHtml(b.id);
+    if (ln.link) {
+      dim += `<path class="rail" d="${ln.link.d}"/>`;
+      dots += `<circle class="dot" data-jn="${id}" cx="${ln.link.x1}" cy="${ln.link.y1}" r="5"/>`;
     }
-
-    // Bezier fork curve from parent(edit_step) bottom edge -> child entry node top edge
-    if (b.parent_branch && allSteps.length) {
-      const src = centerOf(b.parent_branch, b.edit_step);
-      const dst = centerOf(b.id, allSteps[0]);
-      if (src && dst) {
-        const y1 = src.y + src.r.height / 2 + 2;
-        const y2 = dst.y - dst.r.height / 2 - 2;
-        const midY = y1 + (y2 - y1) * 0.55;
-        const isRewind = Number(b.reentry_step) < Number(b.edit_step);
-        const d = `M ${src.x} ${y1} C ${src.x} ${midY}, ${dst.x} ${midY}, ${dst.x} ${y2}`;
-        paths.push(
-          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${forkW}" stroke-opacity="${isSel ? 0.95 : 0.65}" ${isRewind ? 'stroke-dasharray="6 4"' : ""} stroke-linecap="round" />`
-        );
-        paths.push(`<circle cx="${src.x}" cy="${y1}" r="4" fill="${stroke}" />`);
-        paths.push(`<circle cx="${dst.x}" cy="${y2}" r="4.5" fill="${stroke}" />`);
-      }
+    if (ln.x1 > ln.x0) dim += `<path class="rail" d="M${ln.x0} ${ln.y}H${ln.x1}"/>`;
+    for (const k of ln.keys) {
+      if (k.fin || k.x < ln.x0 + 6 || k.x > ln.x1 - 6) continue;
+      dots += `<circle class="dot" data-bid="${id}" data-step="${k.step}" cx="${k.x}" cy="${ln.y}" r="4"/>`;
+    }
+    if (ln.hasStart) {
+      const badge = ln.root ? "" : `<span class="bd a-${b.author === "ai" ? "ai" : "human"}">${b.author === "ai" ? ICON.ai : ICON.human}</span>`;
+      thumbs += `<button class="tn start" type="button" data-bid="${id}" data-kind="${ln.root ? "noise" : "draft"}" aria-label="${escapeHtml(ln.root ? "Noise" : b.short_summary || b.label || b.id)}" style="left:${ln.xs - L.D / 2}px;top:${ln.y - L.D / 2}px;width:${L.D}px;height:${L.D}px"><img src="${ln.startThumb}" alt="" draggable="false">${badge}</button>`;
+    }
+    // What this branch changed, written along its rail.
+    const text = ln.root ? "" : b.short_summary || b.label || "";
+    const room = ln.x1 - ln.x0 - 22;
+    if (text && room > 56) {
+      thumbs += `<span class="lb" data-lb="${id}" style="left:${ln.x0 + 12}px;bottom:${L.H - ln.y + 11}px;width:${room}px">${escapeHtml(text)}</span>`;
+    }
+    const fin = ln.keys.find((k) => k.fin);
+    if (fin) {
+      const ok = b.winner || b.ai_accepted ? `<span class="bd ok">${ICON.check}</span>` : "";
+      thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(b.short_summary || b.label || b.id)}" style="left:${L.xR - L.F / 2}px;top:${ln.y - L.F / 2}px;width:${L.F}px;height:${L.F}px"><img src="${fin.thumb}" alt="" draggable="false">${ok}</button>`;
     }
   }
-  svg.innerHTML = paths.join("");
+  $("gDim").innerHTML = dim;
+  $("gDots").innerHTML = dots;
+  $("treeThumbs").innerHTML = thumbs;
+  els.dots = Array.from($("gDots").children);
+  els.thumbs = Array.from($("treeThumbs").querySelectorAll(".tn"));
+  els.labels = Array.from($("treeThumbs").querySelectorAll(".lb"));
+  // The selected path loads first (play waits for it); the other branches follow.
+  clearTimeout(view.restTimer);
+  view.restTimer = setTimeout(() => {
+    for (const b of L.list) for (const k of L.lanes[b.id].keys) preload(k.src);
+  }, 1500);
+  $("knob").hidden = false;
+  renderChain();
 }
 
-/* ---------- Rendering: Visual Inspector & Curtain Slider ---------- */
+function renderChain() {
+  const L = view.L;
+  if (!L || !state.tree.branches[state.selected]) return;
+  const ch = (view.chain = buildChain(L, state.tree, state.selected));
+  $("gLit").innerHTML = ch.segs
+    .map((s) => {
+      const d = s.kind === "rail" ? `M${s.x0} ${s.y}H${s.x1}` : s.link.d;
+      return `<path class="lit a-${s.author}" d="${d}" pathLength="${Math.max(s.len, 0.01)}" visibility="hidden"/>`;
+    })
+    .join("");
+  els.lit = Array.from($("gLit").children);
 
-function renderInspector() {
-  const tree = state.tree;
-  if (!tree || !state.selectedBranch || !tree.branches[state.selectedBranch]) return;
-  const b = tree.branches[state.selectedBranch];
-  const parent = b.parent_branch ? tree.branches[b.parent_branch] : null;
-
-  $("inspBranchTag").textContent = b.author === "ai" ? "AI Takeover Branch" : b.author === "human" ? "Human Co-Pilot Branch" : "Baseline Trajectory";
-  $("inspTitle").textContent = `${b.label} — ${b.short_summary || ""}`;
-  $("aiBranchHint").textContent = `Target branch: ${b.label} (${b.id})`;
-
-  // Segmented tabs availability
-  const hasParent = Boolean(parent);
-  $("viewModeSeg").querySelectorAll(".seg-btn").forEach((btn) => {
-    const m = btn.dataset.view;
-    btn.classList.toggle("active", m === state.visualMode);
-    if (!hasParent && m !== "final_compare") {
-      btn.disabled = true;
-      btn.style.opacity = "0.4";
+  // Each dot on the lit path remembers how far along it sits.
+  for (const dot of els.dots) {
+    dot.setAttribute("class", "dot");
+    delete dot.dataset.u;
+    if (dot.dataset.jn) {
+      const s = ch.segs.find((g) => g.kind === "link" && g.bid === dot.dataset.jn);
+      if (s) {
+        dot.dataset.u = s.u0;
+        dot.classList.add(`a-${s.author}`);
+      }
     } else {
-      btn.disabled = false;
-      btn.style.opacity = "1";
+      const s = ch.segs.find((g) => g.kind === "rail" && g.bid === dot.dataset.bid);
+      const cx = Number(dot.getAttribute("cx"));
+      if (s && cx <= s.x1 + 0.5) {
+        dot.dataset.u = s.u0 + (cx - s.x0);
+        dot.classList.add(`a-${s.author}`);
+      }
     }
+  }
+  for (const t of els.thumbs) t.classList.toggle("sel", t.dataset.kind === "final" && t.dataset.bid === state.selected);
+  for (const lb of els.labels) lb.classList.toggle("on", ch.chain.some((b) => b.id === lb.dataset.lb));
+  renderForkMark();
+  setU(Math.min(view.u, ch.total));
+}
+
+function setU(u) {
+  const ch = view.chain;
+  if (!ch) return;
+  view.u = u;
+  ch.segs.forEach((s, i) => {
+    const lit = Math.max(0, Math.min(s.len, u - s.u0));
+    const el = els.lit[i];
+    el.setAttribute("visibility", lit > 0.5 ? "visible" : "hidden");
+    el.setAttribute("stroke-dasharray", `${lit} ${s.len + 8}`);
   });
-
-  const curtain = $("curtainBox");
-  const single = $("singleImgWrap");
-
-  if (!hasParent) {
-    curtain.hidden = true;
-    single.hidden = false;
-    $("singleImg").src = mediaUrl(b.final_image);
-    $("singleImgTag").textContent = "Base Final (Plain ODE)";
-    $("visualCaption").textContent = "Untouched baseline generation from frozen flow matching. Click any child branch to compare before & after code guidance.";
-  } else if (state.visualMode === "final_compare") {
-    curtain.hidden = false;
-    single.hidden = true;
-    $("curtainBefore").src = mediaUrl(parent.final_image);
-    $("curtainAfter").src = mediaUrl(b.final_image);
-    $("tagLeft").textContent = `${parent.label} Final`;
-    $("tagRight").textContent = `${b.label} Final`;
-    $("visualCaption").textContent = "Drag horizontally to see how the mid-trajectory pixel edit reshaped the final denoised image while preserving untouched regions.";
-  } else if (state.visualMode === "draft_compare") {
-    const parentFrame = (parent.frames || []).find((f) => Number(f.step) === Number(b.edit_step));
-    curtain.hidden = false;
-    single.hidden = true;
-    $("curtainBefore").src = mediaUrl(parentFrame ? parentFrame.preview : parent.final_image);
-    $("curtainAfter").src = mediaUrl(b.draft_view || b.draft);
-    $("tagLeft").textContent = `Step ${b.edit_step} Preview`;
-    $("tagRight").textContent = "After edit_image(img)";
-    $("visualCaption").textContent = `What the Python code literally drew onto the noisy step-${b.edit_step} preview before latent re-entry at step ${b.reentry_step}.`;
-  } else if (state.visualMode === "mask") {
-    curtain.hidden = true;
-    single.hidden = false;
-    $("singleImg").src = mediaUrl(b.mask_overlay || b.mask);
-    $("singleImgTag").textContent = "Edited Region Mask";
-    $("visualCaption").textContent = "Green contour marks the latent region updated during masked re-entry; pixels outside remain anchored to the parent trajectory.";
-  } else {
-    curtain.hidden = true;
-    single.hidden = false;
-    $("singleImg").src = mediaUrl(b.diff_vs_parent || b.final_image);
-    $("singleImgTag").textContent = "Pixel Difference Heatmap";
-    $("visualCaption").textContent = "Bright regions show where the child final diverged from its parent; dark regions stayed faithful.";
+  for (const dot of els.dots) {
+    if (dot.dataset.u !== undefined) dot.classList.toggle("on", Number(dot.dataset.u) <= u + 0.5);
   }
+  const p = pointAt(ch, u);
+  $("knob").style.transform = `translate(${p.x}px,${p.y}px)`;
+  $("knob").classList.toggle("rest", !view.playing);
 
-  // Telemetry chips
-  const chips = [];
-  if (b.parent_branch) {
-    chips.push(`Edit t=${b.edit_step} → Re-entry t=${b.reentry_step}`);
-    if (b.controls) {
-      chips.push(`Noise: ${b.controls.eps_mode}`);
-      if (b.controls.sde_steps > 0) chips.push(`SDE ${b.controls.sde_steps}×η${b.controls.eta}`);
-      if (b.controls.mask_frac != null) chips.push(`Mask ${(b.controls.mask_frac * 100).toFixed(1)}%`);
+  let cur = ch.stops[0];
+  for (const s of ch.stops) if (s.u <= u + 0.5) cur = s;
+  if (cur !== view.stop) {
+    view.stop = cur;
+    for (const t of els.thumbs) {
+      const mine = cur && t.dataset.bid === cur.bid && t.dataset.kind === cur.kind;
+      t.classList.toggle("cur", Boolean(mine) && view.playing);
+    }
+    if (!view.hover) present(cur);
+  }
+}
+
+/* ---------- Playback: the playhead walks the lit path ---------- */
+
+let playTok = 0;
+
+function setPlayIcon() {
+  $("playBtn").innerHTML = view.playing ? ICON.pause : ICON.play;
+  $("playBtn").setAttribute("aria-label", view.playing ? "Pause" : "Play");
+}
+
+function wait(ms, tok) {
+  return new Promise((res) => setTimeout(() => res(tok === playTok), ms));
+}
+
+function glide(from, to, tok) {
+  const dist = Math.abs(to - from);
+  if (dist < 0.5) {
+    setU(to);
+    return Promise.resolve(true);
+  }
+  const dur = Math.max(240, dist / 0.2);
+  return new Promise((res) => {
+    const t0 = performance.now();
+    const tick = (now) => {
+      if (tok !== playTok) return res(false);
+      const t = Math.min(1, (now - t0) / dur);
+      setU(from + (to - from) * t);
+      if (t < 1) requestAnimationFrame(tick);
+      else res(true);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+async function play(fromU = 0) {
+  const ch = view.chain;
+  if (!ch) return;
+  const tok = ++playTok;
+  if (REDUCED || fromU >= ch.total - 0.5) {
+    view.playing = false;
+    view.stop = null;
+    setPlayIcon();
+    setU(ch.total);
+    return;
+  }
+  view.playing = true;
+  view.stop = null;
+  setPlayIcon();
+  setU(fromU);
+  await settle(ch.stops.filter((s) => s.u >= fromU - 0.5).map((s) => s.src), 4000);
+  if (tok !== playTok) return;
+  if (!(await wait(fromU === 0 ? 400 : 150, tok))) return;
+  for (const s of ch.stops) {
+    if (s.u < fromU - 0.5) continue;
+    if (!(await glide(view.u, s.u, tok))) return;
+    if (s.kind === "draft" && !(await wait(900, tok))) return;
+  }
+  if (!(await glide(view.u, ch.total, tok))) return;
+  view.playing = false;
+  view.stop = null;
+  setPlayIcon();
+  setU(ch.total);
+}
+
+function stopPlay() {
+  playTok++;
+  if (!view.playing) return;
+  view.playing = false;
+  view.stop = null;
+  setPlayIcon();
+  if (view.chain) setU(view.chain.total);
+}
+
+function forkU(ch) {
+  let u = ch.total;
+  for (const s of ch.segs) if (s.kind === "link") u = s.u0;
+  return u;
+}
+
+/* ---------- Pointing at the tree ---------- */
+
+function hitTest(clientX, clientY) {
+  const L = view.L;
+  if (!L) return null;
+  const r = $("tree").getBoundingClientRect();
+  const px = clientX - r.left;
+  const py = clientY - r.top;
+  let lane = null;
+  for (const b of L.list) {
+    const ln = L.lanes[b.id];
+    if (Math.abs(py - ln.y) <= L.pitch / 2 && (!lane || Math.abs(py - ln.y) < Math.abs(py - lane.y))) lane = ln;
+  }
+  if (!lane) return null;
+  const left = lane.hasStart ? lane.xs - L.D / 2 : lane.x0;
+  if (px < left - 8 || px > L.xR + L.F / 2 + 8) return null;
+  const cands = [];
+  if (lane.hasStart) {
+    cands.push({ kind: lane.root ? "noise" : "draft", bid: lane.b.id, step: lane.root ? 0 : Number(lane.b.edit_step), x: lane.xs, y: lane.y, src: lane.startSrc });
+  }
+  for (const k of lane.keys) {
+    cands.push({ kind: k.fin ? "final" : "frame", bid: lane.b.id, step: k.step, x: k.x, y: lane.y, src: k.src, latent: k.latent, mark: !k.fin && k.x >= lane.x0 });
+  }
+  let best = null;
+  for (const c of cands) if (!best || Math.abs(c.x - px) < Math.abs(best.x - px)) best = c;
+  return best;
+}
+
+function setHover(hit) {
+  view.hover = hit;
+  const ghost = $("ghost");
+  if (hit && hit.mark) {
+    ghost.hidden = false;
+    ghost.style.transform = `translate(${hit.x}px,${hit.y}px)`;
+  } else {
+    ghost.hidden = true;
+  }
+  if (hit) present(hit);
+  else present(view.stop);
+}
+
+function selectBranch(bid, animate = true) {
+  if (!state.tree || !state.tree.branches[bid]) return;
+  const changed = bid !== state.selected;
+  state.selected = bid;
+  if (changed) state.draft = null;
+  playTok++;
+  view.playing = false;
+  view.stop = null;
+  renderChain();
+  renderEdit();
+  renderControls();
+  if (changed && animate) play(forkU(view.chain));
+  else play(Infinity);
+}
+
+function renderForkMark() {
+  const mark = $("forkMark");
+  const ft = state.forkTarget;
+  const ln = ft && view.L ? view.L.lanes[ft.branchId] : null;
+  if (!state.live || !ln) {
+    mark.hidden = true;
+    return;
+  }
+  mark.hidden = false;
+  mark.style.transform = `translate(${view.L.x(ft.step)}px,${ln.y}px)`;
+}
+
+function setForkTarget(hit) {
+  state.forkTarget = { branchId: hit.bid, step: hit.step, src: hit.src };
+  state.draft = null;
+  renderForkMark();
+  renderControls();
+  renderEdit();
+  $("humanInstrInput").focus({ preventScroll: true });
+}
+
+/* ---------- Hero ---------- */
+
+function renderHero() {
+  const tree = state.tree;
+  const title = $("heroTitle");
+  const text = hasTree() && tree.prompt ? tree.prompt : "Code as Pixels";
+  $("heroEyebrow").hidden = text === "Code as Pixels";
+  if (title.textContent !== text) {
+    title.textContent = text;
+    title.dataset.len = text.length > 46 ? "l" : text.length > 26 ? "m" : "s";
+    if (!REDUCED && title.animate) {
+      title.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 600, easing: "cubic-bezier(.28,.11,.32,1)" });
     }
   }
-  if (b.nfe != null) chips.push(`${b.nfe} NFE`);
-  if (b.seconds != null) chips.push(`${b.seconds}s`);
-  $("statStrip").innerHTML = chips.map((c) => `<span class="stat-chip">${c}</span>`).join("");
 
-  // Story & Code tab
-  if (b.instruction) {
-    $("humanPromptBox").hidden = false;
-    $("humanPromptVal").textContent = b.instruction;
-  } else {
-    $("humanPromptBox").hidden = true;
+  const tray = $("cases");
+  tray.hidden = state.cases.length < 2;
+  if (!tray.hidden) {
+    const sig = state.cases.map((c) => c.id).join("|");
+    if (tray.dataset.sig !== sig) {
+      tray.dataset.sig = sig;
+      tray.innerHTML = state.cases
+        .map((c) => `<button class="case" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span></button>`)
+        .join("");
+    }
+    for (const btn of tray.children) btn.setAttribute("aria-pressed", String(btn.dataset.case === state.activeCase));
   }
 
-  $("diagnosisVal").textContent = b.diagnosis || "Baseline trajectory without code edits.";
-  if (b.code_plan) {
-    $("planBlock").hidden = false;
-    $("planVal").textContent = b.code_plan;
-  } else {
-    $("planBlock").hidden = true;
+  $("composer").hidden = !state.live;
+  if (state.live && hasTree() && tree.prompt && !$("promptInput").value) $("promptInput").value = tree.prompt;
+  const canDemo = !IS_STATIC && !state.live && state.cases.length === 0;
+  $("heroDemoBtn").hidden = !canDemo || hasTree();
+  $("demoBtn").hidden = !canDemo || !hasTree();
+  $("exportBtn").hidden = IS_STATIC || !hasTree();
+}
+
+/* ---------- The edit: before / after and the code ---------- */
+
+const PY_KEYWORDS = new Set("def return import from as for in if elif else while with try except finally lambda None True False and or not class pass break continue yield raise is".split(" "));
+
+function highlightPy(src) {
+  const re = /(#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)/g;
+  let out = "";
+  let last = 0;
+  let m;
+  while ((m = re.exec(src))) {
+    out += escapeHtml(src.slice(last, m.index));
+    const t = escapeHtml(m[0]);
+    if (m[1]) out += `<i class="c">${t}</i>`;
+    else if (m[3]) out += `<i class="n">${t}</i>`;
+    else if (m[4] && PY_KEYWORDS.has(m[0])) out += `<i class="k">${t}</i>`;
+    else out += t;
+    last = re.lastIndex;
   }
-
-  if (b.code && b.code.trim()) {
-    $("codeBlock").hidden = false;
-    $("codeVal").textContent = b.code;
-    $("baseNote").hidden = true;
-  } else {
-    $("codeBlock").hidden = true;
-    $("baseNote").hidden = false;
-  }
+  return out + escapeHtml(src.slice(last));
 }
 
-function selectBranch(bid) {
-  state.selectedBranch = bid;
-  renderHeader();
-  renderTree();
-  renderInspector();
+function editViews(b, parent) {
+  const at = (parent.frames || []).find((f) => Number(f.step) === Number(b.edit_step));
+  const before = at ? at.full_preview || at.preview : parent.final_image;
+  return {
+    final: b.final_image && parent.final_image ? { before: parent.final_image, after: b.final_image } : null,
+    draft: b.draft || b.draft_view ? { before, after: b.draft || b.draft_view } : null,
+    mask: b.mask_overlay || b.mask ? { after: b.mask_overlay || b.mask } : null,
+    heat: b.diff_vs_parent ? { after: b.diff_vs_parent } : null,
+  };
 }
-
-function selectForkTarget(branchId, step) {
-  const b = state.tree.branches[branchId];
-  const f = (b.frames || []).find((fr) => Number(fr.step) === Number(step));
-  if (!f) return;
-  state.forkTarget = { branchId, step, preview: f.preview, sigma: f.sigma, hasLatent: Boolean(f.has_latent) };
-  state.activeDraft = null;
-  $("draftPreviewBox").hidden = true;
-  $("forkThumb").src = mediaUrl(f.preview);
-  $("forkTargetTitle").textContent = `${b.label} · Step ${step}/${state.tree.steps}`;
-  $("forkTargetSub").textContent = f.has_latent
-    ? `σ = ${Number(f.sigma).toFixed(3)} · Cached latent ready for instant branching`
-    : `σ = ${Number(f.sigma).toFixed(3)} · Preview only (offline replay)`;
-  renderHeader();
-  renderTree();
-}
-
-function setPanelTab(tab) {
-  state.panelTab = tab;
-  $("panelTabSeg").querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  $("tabStory").hidden = tab !== "story";
-  $("tabHuman").hidden = tab !== "human";
-  $("tabAi").hidden = tab !== "ai";
-}
-
-/* ---------- Curtain Slider Interaction ---------- */
 
 function setCurtain(pct) {
-  state.curtainPct = Math.max(0, Math.min(100, pct));
-  $("curtainBeforeWrap").style.clipPath = `inset(0 ${100 - state.curtainPct}% 0 0)`;
-  $("curtainHandle").style.left = `${state.curtainPct}%`;
+  $("cmp").style.setProperty("--p", `${Math.max(0, Math.min(100, pct))}%`);
+}
+
+function sweepCurtain() {
+  const cmp = $("cmp");
+  if (REDUCED || !cmp.classList.contains("two")) return setCurtain(50);
+  cmp.classList.remove("sweep");
+  setCurtain(100);
+  void cmp.offsetWidth;
+  cmp.classList.add("sweep");
+  setCurtain(50);
+}
+
+function renderEdit() {
+  const sec = $("edit");
+  const tree = state.tree;
+  const b = tree && tree.branches ? tree.branches[state.selected] : null;
+  const parent = b && b.parent_branch ? tree.branches[b.parent_branch] : null;
+  const draft = state.live ? state.draft : null;
+  if (!draft && !parent) {
+    sec.hidden = true;
+    return;
+  }
+  sec.hidden = false;
+
+  let shown;
+  let code;
+  if (draft) {
+    $("editTitle").textContent = draft.summary || draft.instruction || "";
+    $("editLede").hidden = true;
+    $("viewSeg").hidden = true;
+    shown = { before: state.forkTarget ? state.forkTarget.src : "", after: `${mediaUrl(draft.overlay_image || draft.draft_image)}${draft.rev ? `?t=${draft.rev}` : ""}` };
+    code = draft.code || "";
+    if ($("draftCodeEditor").dataset.draft !== `${draft.id}:${draft.rev || 0}`) {
+      $("draftCodeEditor").dataset.draft = `${draft.id}:${draft.rev || 0}`;
+      $("draftCodeEditor").value = code;
+    }
+  } else {
+    $("editTitle").textContent = b.short_summary || b.label || "";
+    $("editLede").hidden = !b.instruction;
+    $("editLede").textContent = b.instruction || "";
+    const views = editViews(b, parent);
+    if (!views[state.view]) state.view = Object.keys(views).find((k) => views[k]) || "final";
+    $("viewSeg").hidden = false;
+    for (const btn of $("viewSeg").children) {
+      btn.disabled = !views[btn.dataset.view];
+      btn.setAttribute("aria-pressed", String(btn.dataset.view === state.view));
+    }
+    const v = views[state.view] || {};
+    shown = { before: v.before ? mediaUrl(v.before, FULL_W) : "", after: v.after ? mediaUrl(v.after, FULL_W) : "" };
+    code = b.code || "";
+  }
+
+  const cmp = $("cmp");
+  const sig = `${shown.before}|${shown.after}`;
+  cmp.classList.toggle("two", Boolean(shown.before));
+  if (cmp.dataset.sig !== sig) {
+    cmp.dataset.sig = sig;
+    $("cmpAfter").src = shown.after;
+    if (shown.before) $("cmpBefore").src = shown.before;
+    view.sweep = true;
+    maybeSweep();
+  }
+
+  $("codeTile").hidden = !code.trim() && !draft;
+  $("codeView").hidden = Boolean(draft);
+  $("draftCodeEditor").hidden = !draft;
+  $("rerunCodeBtn").hidden = !draft;
+  if (!draft) $("codeVal").innerHTML = highlightPy(code);
+}
+
+function maybeSweep() {
+  if (!view.sweep) return;
+  const r = $("cmp").getBoundingClientRect();
+  if (r.top < window.innerHeight * 0.8 && r.bottom > 0) {
+    view.sweep = false;
+    sweepCurtain();
+  }
 }
 
 function initCurtain() {
-  const box = $("curtainBox");
+  const cmp = $("cmp");
   let dragging = false;
-  const move = (clientX) => {
-    const r = box.getBoundingClientRect();
-    setCurtain(((clientX - r.left) / Math.max(1, r.width)) * 100);
+  const move = (e) => {
+    const r = cmp.getBoundingClientRect();
+    setCurtain(((e.clientX - r.left) / Math.max(1, r.width)) * 100);
   };
-  box.addEventListener("pointerdown", (e) => {
+  cmp.addEventListener("pointerdown", (e) => {
+    if (!cmp.classList.contains("two")) return;
     dragging = true;
-    box.setPointerCapture(e.pointerId);
-    move(e.clientX);
+    cmp.classList.remove("sweep");
+    cmp.setPointerCapture(e.pointerId);
+    move(e);
   });
-  box.addEventListener("pointermove", (e) => {
-    if (dragging) move(e.clientX);
-  });
-  box.addEventListener("pointerup", () => { dragging = false; });
+  cmp.addEventListener("pointermove", (e) => dragging && move(e));
+  cmp.addEventListener("pointerup", () => { dragging = false; });
+  cmp.addEventListener("pointercancel", () => { dragging = false; });
+  window.addEventListener("scroll", maybeSweep, { passive: true });
 }
 
-/* ---------- Full-Resolution Lightbox Viewer ---------- */
+/* ---------- Full-screen picture ---------- */
 
-const lbState = { items: [], idx: 0 };
+const lb = { items: [], idx: 0 };
 
-function renderLightboxItem() {
-  if (!lbState.items.length) return;
-  const it = lbState.items[lbState.idx];
-  $("lbImg").src = mediaUrl(it.src);
-  $("lbTitle").textContent = it.title;
-  $("lbSub").textContent = `${it.sub || ""}  (${lbState.idx + 1}/${lbState.items.length})`;
-  $("lbPrev").disabled = lbState.items.length <= 1;
-  $("lbNext").disabled = lbState.items.length <= 1;
-}
-
-function openLightbox(items, startIdx = 0) {
-  if (!items || !items.length) return;
-  lbState.items = items;
-  lbState.idx = Math.max(0, Math.min(items.length - 1, startIdx));
-  renderLightboxItem();
-  $("lightbox").hidden = false;
-}
-
-function closeLightbox() {
-  $("lightbox").hidden = true;
-}
-
-function openBranchLightbox(branchId, targetStepOrKind) {
-  const tree = state.tree;
-  if (!tree || !tree.branches[branchId]) return;
-  const b = tree.branches[branchId];
-  const T = tree.steps || 50;
+function branchPictures(bid) {
+  const b = state.tree && state.tree.branches[bid];
+  if (!b) return [];
   const items = [];
-  let startIdx = 0;
-
-  if (b.parent_branch && (b.draft || b.draft_view)) {
-    if (targetStepOrKind === "draft") startIdx = items.length;
-    items.push({
-      src: b.draft || b.draft_view,
-      title: `${b.label} · Code Draft`,
-      sub: `edit_image(img) @ step ${b.edit_step} → re-entry ${b.reentry_step}`,
-    });
+  if (b.parent_branch && (b.draft || b.draft_view)) items.push({ key: "draft", src: mediaUrl(b.draft || b.draft_view) });
+  if (b.parent_branch && (b.mask_overlay || b.mask)) items.push({ key: "mask", src: mediaUrl(b.mask_overlay || b.mask) });
+  for (const f of b.frames || []) {
+    const fin = Number(f.step) >= (state.tree.steps || 50);
+    const src = fin ? b.final_image || f.full_preview || f.preview : f.full_preview || f.preview;
+    if (src) items.push({ key: `s${Number(f.step)}`, src: mediaUrl(src) });
   }
-  if (b.parent_branch && (b.mask_overlay || b.mask)) {
-    if (targetStepOrKind === "mask") startIdx = items.length;
-    items.push({
-      src: b.mask_overlay || b.mask,
-      title: `${b.label} · Edit Mask`,
-      sub: `Masked region contour`,
-    });
-  }
-  for (const f of (b.frames || []).filter((fr) => fr.preview || fr.full_preview)) {
-    if (Number(f.step) === Number(targetStepOrKind)) startIdx = items.length;
-    items.push({
-      src: f.full_preview || f.preview,
-      title: `${b.label} · ${Number(f.step) >= T ? "Final Image" : `Step ${f.step}/${T}`}`,
-      sub: Number(f.step) >= T ? (b.short_summary || "Final render") : `σ = ${Number(f.sigma).toFixed(4)}`,
-    });
-  }
-  if (b.diff_vs_parent) {
-    if (targetStepOrKind === "heatmap") startIdx = items.length;
-    items.push({
-      src: b.diff_vs_parent,
-      title: `${b.label} · Pixel Difference Heatmap`,
-      sub: `Change vs parent branch`,
-    });
-  }
-  openLightbox(items, startIdx);
+  if (b.diff_vs_parent) items.push({ key: "heat", src: mediaUrl(b.diff_vs_parent) });
+  return items;
 }
 
-/* ---------- Backend API & SSE ---------- */
+function openLightbox(items, idx = 0) {
+  if (!items.length) return;
+  lb.items = items;
+  lb.idx = Math.max(0, Math.min(items.length - 1, idx));
+  $("lbImg").src = lb.items[lb.idx];
+  $("lbPrev").hidden = $("lbNext").hidden = items.length < 2;
+  if (!$("lightbox").open) $("lightbox").showModal();
+}
+
+function stepLightbox(d) {
+  if (!lb.items.length) return;
+  lb.idx = (lb.idx + d + lb.items.length) % lb.items.length;
+  $("lbImg").src = lb.items[lb.idx];
+}
+
+/* ---------- Live controls ---------- */
+
+function renderControls() {
+  $("dock").hidden = !state.live;
+  $("stageBar").hidden = !state.busy;
+  if (!state.live) return;
+  const off = state.busy;
+  const ft = state.forkTarget;
+  $("genBaseBtn").disabled = off;
+  $("aiBtn").disabled = off || !state.selected;
+  $("humanInstrInput").disabled = off || !ft;
+  $("humanInstrInput").placeholder = ft ? `Change something at step ${ft.step}` : "Pick a step on the tree";
+  $("previewDraftBtn").disabled = off || !ft;
+  $("forkDenoiseBtn").disabled = off || !ft;
+  $("rerunCodeBtn").disabled = off;
+}
 
 function showError(msg) {
-  const b = $("errorBanner");
-  if (!msg) { b.hidden = true; return; }
-  b.textContent = msg;
-  b.hidden = false;
+  const el = $("errorBanner");
+  el.hidden = !msg;
+  el.textContent = msg || "";
 }
 
-function setProgress(active, text = "", step = 0, total = 0) {
-  $("progressBarWrap").hidden = !active;
-  if (!active) return;
-  $("progressText").textContent = text;
-  if (total > 0) {
-    const pct = Math.min(100, Math.round((step / total) * 100));
-    $("progressPct").textContent = `${pct}%`;
-    $("progressFill").style.width = `${pct}%`;
-  } else {
-    $("progressPct").textContent = "";
-    $("progressFill").style.width = "35%";
-  }
+function setProgress(active, step = 0, total = 0) {
+  const bar = $("stageBar");
+  bar.hidden = !active;
+  bar.classList.toggle("wait", !(total > 0));
+  bar.style.setProperty("--f", total > 0 ? Math.min(1, step / total) : 0);
+  if (active) $("viewer").hidden = false;
 }
 
 async function apiPost(url, payload = {}) {
@@ -675,6 +844,26 @@ async function apiPost(url, payload = {}) {
   return data;
 }
 
+function numOrNull(id) {
+  const v = $(id).value;
+  return v === "" ? null : Number(v);
+}
+
+async function switchCase(caseId) {
+  if (!caseId || caseId === state.activeCase || state.busy) return;
+  if (state.staticGallery && state.staticGallery[caseId]) {
+    applyPayload({ live: false, busy: false, config: {}, active_case: caseId, cases: state.cases, tree: state.staticGallery[caseId] });
+    return;
+  }
+  try {
+    applyPayload(await apiPost("/api/switch-case", { case_id: caseId }));
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+/* ---------- State in, screen out ---------- */
+
 function applyPayload(payload) {
   state.live = Boolean(payload.live);
   state.busy = Boolean(payload.busy);
@@ -682,25 +871,52 @@ function applyPayload(payload) {
   if (Array.isArray(payload.cases)) state.cases = payload.cases;
   if (payload.active_case !== undefined) state.activeCase = payload.active_case;
   state.tree = payload.tree;
-  if (state.live && state.tree && state.tree.prompt) {
-    $("promptInput").value = state.tree.prompt;
-  }
-  if (state.tree && state.tree.branches) {
-    const sel = state.tree.selected_branch;
-    if (!state.selectedBranch || !state.tree.branches[state.selectedBranch]) {
-      state.selectedBranch = sel && state.tree.branches[sel] ? sel : state.tree.root_branch;
+
+  const tree = state.tree;
+  const ok = hasTree();
+  const root = ok ? tree.branches[tree.root_branch] : null;
+  const key = ok ? [state.activeCase, tree.prompt, tree.seed, tree.root_branch, root && root.created_at].join("|") : "";
+  const fresh = key !== view.key;
+  view.key = key;
+
+  let grown = false;
+  if (!ok) {
+    state.selected = null;
+  } else {
+    if (fresh) {
+      state.forkTarget = null;
+      state.draft = null;
     }
-    if (!state.forkTarget && state.selectedBranch) {
-      const b = state.tree.branches[state.selectedBranch];
-      const mid = (b.frames || []).find((f) => f.step < state.tree.steps && f.step >= 20) || (b.frames || [])[0];
-      if (mid && mid.step < state.tree.steps) {
-        selectForkTarget(b.id, mid.step);
-      }
+    if (view.pendingSelect && tree.branches[view.pendingSelect]) {
+      grown = view.pendingSelect !== state.selected;
+      state.selected = view.pendingSelect;
+    } else if (fresh || !tree.branches[state.selected]) {
+      state.selected = tree.branches[tree.selected_branch] ? tree.selected_branch : tree.root_branch;
     }
+    if (state.forkTarget && !tree.branches[state.forkTarget.branchId]) state.forkTarget = null;
   }
-  renderHeader();
+  view.pendingSelect = null;
+
+  playTok++;
+  view.playing = false;
+  view.stop = null;
+  view.hover = null;
+  $("ghost").hidden = true;
+  setPlayIcon();
+
+  renderHero();
+  $("viewer").hidden = !ok && !state.busy;
+  if (fresh) {
+    stage.src = "";
+    view.u = 0;
+  }
   renderTree();
-  renderInspector();
+  renderEdit();
+  renderControls();
+  if (!view.chain) return;
+  if (fresh) play(0);
+  else if (grown) play(forkU(view.chain));
+  else play(Infinity);
 }
 
 async function refreshState() {
@@ -711,186 +927,207 @@ async function refreshState() {
 function connectEvents() {
   const es = new EventSource("/api/events");
   es.onmessage = (ev) => {
+    let msg;
     try {
-      const msg = JSON.parse(ev.data);
-      if (msg.event === "job_start" || msg.event === "status" || msg.event === "progress") {
-        state.busy = true;
-        setProgress(true, msg.message || "Working...", msg.step || 0, msg.total || 0);
-        renderHeader();
-      } else if (msg.event === "branch_done") {
-        if (msg.branch) {
-          state.selectedBranch = msg.branch.id;
-        }
-        refreshState();
-      } else if (msg.event === "job_done" || msg.event === "ai_accept") {
-        state.busy = false;
-        setProgress(false);
-        refreshState();
-      } else if (msg.event === "job_error") {
-        state.busy = false;
-        setProgress(false);
-        showError(msg.message || "Generation failed.");
-        renderHeader();
-      } else if (msg.event === "tree_updated") {
-        refreshState();
-      }
-    } catch (_) {}
+      msg = JSON.parse(ev.data);
+    } catch (_) {
+      return;
+    }
+    if (msg.event === "job_start" || msg.event === "status" || msg.event === "progress") {
+      state.busy = true;
+      setProgress(true, msg.step || 0, msg.total || 0);
+      renderControls();
+    } else if (msg.event === "branch_done") {
+      if (msg.branch) view.pendingSelect = msg.branch.id;
+      refreshState();
+    } else if (msg.event === "job_done" || msg.event === "ai_accept") {
+      state.busy = false;
+      setProgress(false);
+      refreshState();
+    } else if (msg.event === "job_error") {
+      state.busy = false;
+      setProgress(false);
+      showError(msg.message || "Generation failed.");
+      renderControls();
+    } else if (msg.event === "tree_updated") {
+      refreshState();
+    }
   };
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-}
-
-/* ---------- Boot & Event Wiring ---------- */
+/* ---------- Wiring ---------- */
 
 function bindUI() {
+  setPlayIcon();
+  $("copyCodeBtn").innerHTML = ICON.copy;
   initCurtain();
   setCurtain(50);
 
-  $("lbClose").addEventListener("click", closeLightbox);
-  $("lbBody").addEventListener("click", (e) => { if (e.target === $("lbBody")) closeLightbox(); });
-  $("lbPrev").addEventListener("click", () => {
-    if (!lbState.items.length) return;
-    lbState.idx = (lbState.idx - 1 + lbState.items.length) % lbState.items.length;
-    renderLightboxItem();
+  const treeEl = $("tree");
+  treeEl.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    const hit = hitTest(e.clientX, e.clientY);
+    if (hit && view.playing) stopPlay();
+    const h = view.hover;
+    if ((hit && h && hit.bid === h.bid && hit.kind === h.kind && hit.step === h.step) || (!hit && !h)) return;
+    setHover(hit);
   });
-  $("lbNext").addEventListener("click", () => {
-    if (!lbState.items.length) return;
-    lbState.idx = (lbState.idx + 1) % lbState.items.length;
-    renderLightboxItem();
-  });
-  document.addEventListener("keydown", (e) => {
-    if ($("lightbox").hidden) return;
-    if (e.key === "Escape") closeLightbox();
-    else if (e.key === "ArrowLeft") $("lbPrev").click();
-    else if (e.key === "ArrowRight") $("lbNext").click();
+  treeEl.addEventListener("pointerleave", () => view.hover && setHover(null));
+  treeEl.addEventListener("click", (e) => {
+    const tn = e.target.closest(".tn");
+    let hit = hitTest(e.clientX, e.clientY);
+    if (tn && (!hit || hit.bid !== tn.dataset.bid || hit.kind !== tn.dataset.kind)) {
+      const ln = view.L.lanes[tn.dataset.bid];
+      const fin = ln.keys.find((k) => k.fin);
+      hit = tn.dataset.kind === "final"
+        ? { kind: "final", bid: ln.b.id, step: view.L.T, src: fin ? fin.src : "" }
+        : { kind: tn.dataset.kind, bid: ln.b.id, step: ln.root ? 0 : Number(ln.b.edit_step), src: ln.startSrc };
+    }
+    if (!hit) return;
+    const same = hit.bid === state.selected;
+    if (!same) selectBranch(hit.bid);
+    if (state.live && hit.kind === "frame" && hit.latent) setForkTarget(hit);
+    else if (same) present(hit);
   });
 
-  $("expandStageBtn").addEventListener("click", () => {
-    if (!state.selectedBranch) return;
-    const T = (state.tree && state.tree.steps) || 50;
-    const map = { final_compare: T, draft_compare: "draft", mask: "mask", heatmap: "heatmap" };
-    openBranchLightbox(state.selectedBranch, map[state.visualMode] ?? T);
+  const ro = new ResizeObserver(() => {
+    if (!view.L || !view.chain || Math.floor(treeEl.clientWidth) === view.L.W) return;
+    const resume = view.playing;
+    const done = view.chain.total ? view.u / view.chain.total : 1;
+    playTok++;
+    renderTree();
+    if (view.chain) play(resume ? done * view.chain.total : Infinity);
   });
-  $("singleImg").addEventListener("click", () => $("expandStageBtn").click());
-  $("draftPreviewImg").addEventListener("click", () => {
-    if (state.activeDraft) {
-      openLightbox([{ src: state.activeDraft.overlay_image || state.activeDraft.draft_image, title: "Human Code Draft Preview", sub: state.activeDraft.summary || "" }], 0);
+  ro.observe($("treeCard"));
+
+  $("playBtn").addEventListener("click", () => (view.playing ? stopPlay() : play(0)));
+  $("stage").addEventListener("click", () => {
+    const cur = view.hover || view.stop;
+    const items = branchPictures((cur && cur.bid) || state.selected);
+    const key = cur ? (cur.kind === "draft" ? "draft" : `s${cur.step}`) : "";
+    const idx = items.findIndex((it) => it.key === key);
+    if (idx >= 0) openLightbox(items.map((it) => it.src), idx);
+    else if (stage.src) openLightbox([stage.src], 0);
+  });
+  $("cmp").addEventListener("dblclick", () => {
+    const srcs = [$("cmpBefore").src, $("cmpAfter").src].filter((s, i) => s && (i === 1 || $("cmp").classList.contains("two")));
+    openLightbox(srcs, srcs.length - 1);
+  });
+
+  $("lbClose").addEventListener("click", () => $("lightbox").close());
+  $("lbPrev").addEventListener("click", () => stepLightbox(-1));
+  $("lbNext").addEventListener("click", () => stepLightbox(1));
+  $("lightbox").addEventListener("click", (e) => e.target === $("lightbox") && $("lightbox").close());
+  $("lightbox").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") stepLightbox(-1);
+    else if (e.key === "ArrowRight") stepLightbox(1);
+  });
+
+  $("cases").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-case]");
+    if (btn) switchCase(btn.dataset.case);
+  });
+  $("viewSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || btn.disabled) return;
+    state.view = btn.dataset.view;
+    renderEdit();
+  });
+  $("strategySeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.strategy = btn.dataset.strategy;
+    for (const b of $("strategySeg").children) b.setAttribute("aria-pressed", String(b === btn));
+  });
+  $("advBtn").addEventListener("click", () => {
+    $("adv").hidden = !$("adv").hidden;
+    $("advBtn").setAttribute("aria-expanded", String(!$("adv").hidden));
+  });
+  $("errorBanner").addEventListener("click", () => showError(""));
+
+  $("copyCodeBtn").addEventListener("click", async () => {
+    const text = $("draftCodeEditor").hidden ? $("codeVal").textContent : $("draftCodeEditor").value;
+    await navigator.clipboard.writeText(text || "");
+    $("copyCodeBtn").innerHTML = ICON.check;
+    setTimeout(() => { $("copyCodeBtn").innerHTML = ICON.copy; }, 1200);
+  });
+
+  const loadDemo = async () => {
+    try {
+      applyPayload(await apiPost("/api/demo"));
+    } catch (e) {
+      showError(e.message);
+    }
+  };
+  $("demoBtn").addEventListener("click", loadDemo);
+  $("heroDemoBtn").addEventListener("click", loadDemo);
+
+  $("composer").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await apiPost("/api/generate-base", { prompt: $("promptInput").value.trim(), seed: Number($("seedInput").value || 42) });
+    } catch (err) {
+      showError(err.message);
     }
   });
 
-  $("viewModeSeg").addEventListener("click", (e) => {
-    const btn = e.target.closest(".seg-btn");
-    if (!btn || btn.disabled) return;
-    state.visualMode = btn.dataset.view;
-    renderInspector();
-  });
-
-  $("panelTabSeg").addEventListener("click", (e) => {
-    const btn = e.target.closest(".seg-btn");
-    if (!btn) return;
-    setPanelTab(btn.dataset.tab);
-  });
-
-  $("copyCodeBtn").addEventListener("click", async () => {
-    await navigator.clipboard.writeText($("codeVal").textContent || "");
-    $("copyCodeBtn").textContent = "Copied";
-    setTimeout(() => { $("copyCodeBtn").textContent = "Copy"; }, 1200);
-  });
-
-  $("suggestionChips").addEventListener("click", (e) => {
-    const chip = e.target.closest(".chip");
-    if (chip) $("humanInstrInput").value = chip.dataset.text;
-  });
-
-  $("demoBtn").addEventListener("click", async () => {
+  $("aiBtn").addEventListener("click", async () => {
     try {
-      state.selectedBranch = null;
-      state.forkTarget = null;
-      const data = await apiPost("/api/demo");
-      applyPayload(data);
-    } catch (e) { showError(e.message); }
-  });
-
-  $("genBaseBtn").addEventListener("click", async () => {
-    try {
-      state.selectedBranch = null;
-      state.forkTarget = null;
-      await apiPost("/api/generate-base", {
-        prompt: $("promptInput").value.trim(),
-        seed: Number($("seedInput").value || 42),
-      });
-    } catch (e) { showError(e.message); }
-  });
-
-  const triggerAi = async () => {
-    try {
-      const strat = document.querySelector('input[name="aiStrategy"]:checked')?.value || "filmstrip";
-      await apiPost("/api/ai-takeover", { branch_id: state.selectedBranch, strategy: strat, rounds: 2 });
-    } catch (e) { showError(e.message); }
-  };
-  $("heroAiBtn").addEventListener("click", triggerAi);
-  $("runAiTakeoverBtn").addEventListener("click", triggerAi);
-
-  $("previewDraftBtn").addEventListener("click", async () => {
-    if (!state.forkTarget) return;
-    try {
-      setProgress(true, "Agent writing pixel code draft...", 0, 0);
-      const res = await apiPost("/api/human-draft", {
-        parent_branch: state.forkTarget.branchId,
-        edit_step: state.forkTarget.step,
-        instruction: $("humanInstrInput").value.trim(),
-      });
-      setProgress(false);
-      state.activeDraft = res.draft;
-      $("draftPreviewBox").hidden = false;
-      $("draftPreviewImg").src = mediaUrl(res.draft.overlay_image || res.draft.draft_image);
-      $("draftSummary").textContent = res.draft.summary || res.draft.instruction;
-      $("draftMeta").textContent = `Re-entry t=${res.draft.reentry_step} · ${res.draft.controls.eps_mode} · Mask ${(res.draft.controls.mask_frac * 100).toFixed(1)}%`;
-      $("draftCodeEditor").value = res.draft.code;
-      $("advReentry").value = res.draft.reentry_step;
+      await apiPost("/api/ai-takeover", { branch_id: state.selected, strategy: state.strategy, rounds: 2 });
     } catch (e) {
-      setProgress(false);
       showError(e.message);
     }
   });
 
+  $("previewDraftBtn").addEventListener("click", async () => {
+    const ft = state.forkTarget;
+    if (!ft) return;
+    try {
+      setProgress(true);
+      const res = await apiPost("/api/human-draft", { parent_branch: ft.branchId, edit_step: ft.step, instruction: $("humanInstrInput").value.trim() });
+      state.draft = res.draft;
+      $("advReentry").value = res.draft.reentry_step;
+      showStage(mediaUrl(res.draft.overlay_image || res.draft.draft_image));
+      renderEdit();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      setProgress(false);
+    }
+  });
+
   $("rerunCodeBtn").addEventListener("click", async () => {
-    if (!state.activeDraft) return;
+    if (!state.draft) return;
     try {
-      const res = await apiPost("/api/human-rerun-code", {
-        draft_id: state.activeDraft.id,
-        code: $("draftCodeEditor").value,
-      });
-      state.activeDraft = res.draft;
-      $("draftPreviewImg").src = `${mediaUrl(res.draft.overlay_image || res.draft.draft_image)}?t=${Date.now()}`;
-      $("draftMeta").textContent = `Updated · Mask ${(res.draft.controls.mask_frac * 100).toFixed(1)}%`;
-    } catch (e) { showError(e.message); }
+      const res = await apiPost("/api/human-rerun-code", { draft_id: state.draft.id, code: $("draftCodeEditor").value });
+      state.draft = { ...res.draft, rev: Date.now() };
+      renderEdit();
+    } catch (e) {
+      showError(e.message);
+    }
   });
 
-  $("forkDenoiseBtn").addEventListener("click", async () => {
-    if (!state.forkTarget) return;
+  $("steerForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ft = state.forkTarget;
+    if (!ft) return;
     try {
-      const reVal = Number($("advReentry").value || 0);
-      const sdeRaw = $("advSdeSteps").value;
-      const etaRaw = $("advEta").value;
+      const reentry = Number($("advReentry").value || 0);
       await apiPost("/api/human-fork", {
-        parent_branch: state.forkTarget.branchId,
-        edit_step: state.forkTarget.step,
+        parent_branch: ft.branchId,
+        edit_step: ft.step,
         instruction: $("humanInstrInput").value.trim(),
-        draft_id: state.activeDraft ? state.activeDraft.id : null,
-        code: state.activeDraft ? $("draftCodeEditor").value : null,
-        reentry_step: reVal > 0 ? reVal : null,
+        draft_id: state.draft ? state.draft.id : null,
+        code: state.draft ? $("draftCodeEditor").value : null,
+        reentry_step: reentry > 0 ? reentry : null,
         eps_mode: $("advEps").value || null,
-        sde_steps: sdeRaw !== "" ? Number(sdeRaw) : null,
-        eta: etaRaw !== "" ? Number(etaRaw) : null,
+        sde_steps: numOrNull("advSdeSteps"),
+        eta: numOrNull("advEta"),
       });
-    } catch (e) { showError(e.message); }
-  });
-
-  window.addEventListener("resize", () => {
-    if (state.tree) drawConnectors(orderedBranches(state.tree));
+      state.draft = null;
+    } catch (err) {
+      showError(err.message);
+    }
   });
 }
 
@@ -903,16 +1140,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const tr = state.staticGallery[id];
       const bs = tr.branches || {};
       const sel = bs[tr.selected_branch] || bs[tr.root_branch];
-      return {
-        id,
-        prompt: tr.prompt || id,
-        backbone: tr.backbone || "flux",
-        n_branches: Object.keys(bs).length,
-        thumb: sel ? sel.final_image || "" : "",
-      };
+      return { id, prompt: tr.prompt || id, backbone: tr.backbone || "flux", n_branches: Object.keys(bs).length, thumb: sel ? sel.final_image || "" : "" };
     });
-    const first = ids[0];
-    applyPayload({ live: false, busy: false, config: {}, active_case: first, cases, tree: state.staticGallery[first] });
+    applyPayload({ live: false, busy: false, config: {}, active_case: ids[0], cases, tree: state.staticGallery[ids[0]] });
   } else if (window.__CAP_STATIC_TREE__) {
     applyPayload({ live: false, busy: false, config: {}, tree: window.__CAP_STATIC_TREE__ });
   } else {

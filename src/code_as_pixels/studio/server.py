@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import mimetypes
 import queue
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +25,33 @@ from ..utils.io import save_png_atomic, write_json_atomic
 from ..utils.viz import change_heatmap, outline_mask
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+_VARIANT_CACHE: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_VARIANT_LOCK = threading.Lock()
+_VARIANT_BUDGET = 160 * 1024 * 1024
+
+
+def image_variant(path: Path, width: int) -> bytes:
+    """Return `path` as a JPEG at most `width` px wide (never upscaled), cached in memory per file version."""
+    width = max(32, min(2048, int(width)))
+    key = (str(path), path.stat().st_mtime_ns, width)
+    with _VARIANT_LOCK:
+        hit = _VARIANT_CACHE.get(key)
+        if hit is not None:
+            _VARIANT_CACHE.move_to_end(key)
+            return hit
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        if im.width > width:
+            im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=88)
+    data = buf.getvalue()
+    with _VARIANT_LOCK:
+        _VARIANT_CACHE[key] = data
+        while sum(len(v) for v in _VARIANT_CACHE.values()) > _VARIANT_BUDGET and len(_VARIANT_CACHE) > 1:
+            _VARIANT_CACHE.popitem(last=False)
+    return data
 
 
 def create_builtin_demo_tree(out_dir: str | Path) -> Path:
@@ -432,20 +461,48 @@ def _make_handler(studio: StudioServer):
             self.end_headers()
             self.wfile.write(body)
 
-        def _send_file(self, path: Path, content_type: str | None = None, download_name: str | None = None):
+        def _send_file(
+            self,
+            path: Path,
+            content_type: str | None = None,
+            download_name: str | None = None,
+            width: int | None = None,
+        ):
             if not path.exists() or not path.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND, "Not found")
                 return
-            data = path.read_bytes()
+            st = path.stat()
+            etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{width or 0}"'
+            if not download_name and self.headers.get("If-None-Match") == etag:
+                self.send_response(HTTPStatus.NOT_MODIFIED)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return
+            if width:
+                try:
+                    data = image_variant(path, width)
+                    content_type = "image/jpeg"
+                except Exception:
+                    data = path.read_bytes()
+            else:
+                data = path.read_bytes()
             ctype = content_type or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", etag)
             if download_name:
                 self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
             self.end_headers()
             self.wfile.write(data)
+
+        def _width(self, query: str) -> int | None:
+            try:
+                return int(parse_qs(query)["w"][0])
+            except (KeyError, IndexError, ValueError):
+                return None
 
         def _read_json(self) -> dict:
             n = int(self.headers.get("Content-Length", "0") or 0)
@@ -505,13 +562,13 @@ def _make_handler(studio: StudioServer):
                 target = (cdir / parts[1]).resolve()
                 if not str(target).startswith(str(cdir.resolve())):
                     return self.send_error(HTTPStatus.FORBIDDEN)
-                return self._send_file(target)
+                return self._send_file(target, width=self._width(parsed.query))
             if p.startswith("/media/"):
                 rel = p[len("/media/") :].lstrip("/")
                 target = (studio.session_dir / rel).resolve()
                 if not str(target).startswith(str(studio.session_dir.resolve())):
                     return self.send_error(HTTPStatus.FORBIDDEN)
-                return self._send_file(target)
+                return self._send_file(target, width=self._width(parsed.query))
 
             self.send_error(HTTPStatus.NOT_FOUND)
 

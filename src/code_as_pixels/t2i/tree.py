@@ -16,6 +16,7 @@ Every T2I generation session is stored as a tree of branches under `<session_dir
 from __future__ import annotations
 
 import base64
+import io
 import json
 import shutil
 import threading
@@ -55,6 +56,9 @@ from .engine import (
     to_view,
 )
 from .strategies import (
+    ADAPTIVE_CONTROL,
+    ADAPTIVE_INTRO,
+    ADAPTIVE_SCHEMA,
     FILM_SCHEMA_EDIT_PROPS,
     FILMSTRIP_CONTROL,
     FILMSTRIP_INTRO,
@@ -536,6 +540,110 @@ class TrajectoryTreeSession:
         min_re = scaled_steps(T, [10])[0]
         tel = dict(vlm_calls=0, vlm_sec=0.0)
         created: list[dict] = []
+
+        if strategy == "adaptive":
+            # Online adaptive multi-stop controller (Arm A): starts at ~step 18 (closest cached step),
+            # dynamically chooses reentry_step & next_stop_step, and renders EVERY edited branch to Final for reference!
+            re_anchors = scaled_steps(T, [10, 15, 20, 26, 31, 38])
+            nxt_anchors = scaled_steps(T, [15, 20, 26, 31, 38, 43])
+            history_a: list[dict] = []
+            max_stops = 3
+            stops = 0
+            edits_a = 0
+            target_step = scaled_steps(T, [18])[0]
+
+            while target_step and stops < max_stops and edits_a < rounds:
+                branch = self.tree["branches"][cur_bid]
+                avail = [f for f in branch["frames"] if int(f["step"]) < T and f.get("has_latent")]
+                if not avail:
+                    break
+                fr = min(avail, key=lambda f: abs(int(f["step"]) - target_step))
+                k = int(fr["step"])
+                vp = self.dir / fr["preview"]
+                view_rgb = np.array(load_rgb(vp))
+                stops += 1
+
+                allowed_re = [a for a in re_anchors if a < k]
+                allowed_next = [a for a in nxt_anchors if a > min([k] + allowed_re)]
+                hist_str = (
+                    "\n".join(
+                        f"  - checkpoint at step {h['step']}: action={h['action']}, reentry_step={h.get('reentry_step')}, "
+                        f"next_stop_step={h.get('next_stop_step')}, diagnosis={h['diagnosis']}"
+                        for h in history_a
+                    )
+                    or "  (none yet)"
+                )
+                ctl = ADAPTIVE_CONTROL.format(
+                    T=T,
+                    allowed_re=", ".join(map(str, allowed_re)) or "(none)",
+                    allowed_next=", ".join(map(str, allowed_next)) or "(none)",
+                    stops_left=max_stops - stops,
+                    edits_left=rounds - edits_a,
+                )
+                vlm_prompt = (
+                    f"{ADAPTIVE_INTRO.format(T=T)}\n\n{CHECKS_PROMPT}\n\n{ctl}\n\n"
+                    f"{EDIT_RULES_PROMPT}\n{REENTRY_HELP_TEXT}\n\n{anchor_table(sig, T)}\n\n"
+                    f"CURRENT CHECKPOINT STATE:\n- Target PROMPT: {prompt_text}\n"
+                    f"- Preview image size: {view_rgb.shape[1]}x{view_rgb.shape[0]} pixels\n"
+                    f"- Current checkpoint: step {k}/{T}, sigma={sig[k]:.4f}, steps remaining={T - k}\n"
+                    f"- Edits used so far: {edits_a}/{rounds}\n- Prior checkpoint history:\n{hist_str}\n\n"
+                    "Inspect the attached preview image carefully and return JSON matching the schema."
+                )
+                self._emit(progress, "status", message=f"Adaptive Stop {stops}: inspecting step {k}/{T} (σ={sig[k]:.2f})...")
+                raw = query_vlm(self.cfg, vlm_prompt, [vp], ADAPTIVE_SCHEMA, tel, budget=self._budget)
+                action = raw.get("action") if raw.get("action") in ("EDIT", "SKIP", "ACCEPT_AND_FINISH") else "SKIP"
+                diag = str(raw.get("diagnosis", "")).strip()
+
+                if action == "ACCEPT_AND_FINISH":
+                    with self._state_lock:
+                        self.tree["branches"][cur_bid]["ai_accepted"] = True
+                        self.tree["branches"][cur_bid]["ai_accept_note"] = diag
+                        self.tree["selected_branch"] = cur_bid
+                        self.save()
+                    self._emit(progress, "ai_accept", branch_id=cur_bid, diagnosis=diag)
+                    break
+
+                r_raw = int(raw.get("reentry_step", 0) or 0)
+                k_re = k if r_raw in (0, k) else max(min_re, min(k, r_raw))
+                n_raw = int(raw.get("next_stop_step", 0) or 0)
+                base_step = k_re if action == "EDIT" else k
+                valid_n = [a for a in nxt_anchors if a > base_step]
+                nxt = 0 if n_raw == 0 else (n_raw if n_raw in valid_n else (min(valid_n) if valid_n else 0))
+
+                if action == "SKIP":
+                    history_a.append(dict(step=k, action="SKIP", reentry_step=None, next_stop_step=nxt, diagnosis=diag))
+                    target_step = nxt
+                    continue
+
+                dec = clamp_common_controls(raw)
+                self._emit(progress, "status", message=f"Adaptive Stop {stops}: editing step {k} → re-entry {k_re}...")
+                ed_view, code, err = run_t2i_code(self.cfg, dec["code"], view_rgb, vp, prompt_text, tel, budget=self._budget)
+                if ed_view is None:
+                    history_a.append(dict(step=k, action="SKIP", reentry_step=None, next_stop_step=nxt, diagnosis=f"{diag} ({err})"))
+                    target_step = nxt
+                    continue
+
+                summary = (dec["code_plan"] or diag or f"Adaptive edit @ t{k}").split(".")[0][:54]
+                child = self._fork_from_checkpoint(
+                    parent_id=cur_bid,
+                    edit_step=k,
+                    reentry_step=k_re,
+                    ed_view=ed_view,
+                    code=code,
+                    controls=dec,
+                    author="ai",
+                    label=f"AI Adaptive {edits_a + 1}",
+                    short_summary=summary,
+                    diagnosis=diag,
+                    code_plan=dec["code_plan"],
+                    progress=progress,
+                )
+                created.append(child)
+                history_a.append(dict(step=k, action="EDIT", reentry_step=k_re, next_stop_step=nxt, diagnosis=diag))
+                cur_bid = child["id"]
+                edits_a += 1
+                target_step = nxt
+            return created
 
         if strategy == "multi-proposal":
             branch = self.tree["branches"][cur_bid]
@@ -1078,17 +1186,29 @@ def _embed_single_tree(sdir: Path) -> dict:
         p = sdir / rel_path
         if not p.exists():
             return None
-        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
-        return f"data:image/png;base64,{b64}"
+        if rel_path in cache:
+            return cache[rel_path]
+        # Photos go in as JPEG (about a tenth of the PNG); masks and other non-RGB images stay lossless.
+        with Image.open(p) as im:
+            if im.mode == "RGB":
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=88)
+                uri = f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+            else:
+                uri = f"data:image/png;base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
+        cache[rel_path] = uri
+        return uri
 
+    cache: dict[str, str] = {}
     embedded = json.loads(json.dumps(tree))
     embedded["drafts"] = {}
     for b in embedded["branches"].values():
         for k in ("draft", "draft_view", "mask", "mask_overlay", "diff_vs_parent", "final_image"):
             b[k] = _embed(b.get(k))
         for f in b.get("frames", []):
-            f["preview"] = _embed(f.get("preview"))
-            f["full_preview"] = _embed(f.get("full_preview")) or f["preview"]
+            # One size per step keeps the file small; the full-size picture is the branch's final image.
+            f["preview"] = _embed(f.get("preview") or f.get("full_preview"))
+            f["full_preview"] = f["preview"]
             f["has_latent"] = False
     return embedded
 
