@@ -189,3 +189,19 @@ def test_studio_http_server_endpoints():
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+
+def test_multi_case_gallery_switching_and_export():
+    with tempfile.TemporaryDirectory() as td:
+        gdir = Path(td) / "gallery"
+        create_builtin_demo_tree(gdir / "case01")
+        create_builtin_demo_tree(gdir / "case02")
+        studio = StudioServer(gdir, live=False)
+        st = studio.state_payload()
+        assert len(st["cases"]) == 2 and st["active_case"] == "case01"
+        st2 = studio.switch_case("case02")
+        assert st2["active_case"] == "case02"
+
+        out_html = export_standalone_html(gdir, Path(td) / "gallery.html")
+        txt = out_html.read_text()
+        assert "window.__CAP_STATIC_GALLERY__" in txt and "case02" in txt

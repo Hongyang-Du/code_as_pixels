@@ -4,6 +4,9 @@ const state = {
   live: false,
   busy: false,
   config: {},
+  cases: [],
+  activeCase: null,
+  staticGallery: null,
   tree: null,
   selectedBranch: null,
   forkTarget: null, // { branchId, step, preview, sigma, hasLatent }
@@ -18,6 +21,7 @@ const $ = (id) => document.getElementById(id);
 function mediaUrl(rel) {
   if (!rel) return "";
   if (rel.startsWith("data:") || rel.startsWith("http") || rel.startsWith("/")) return rel;
+  if (state.activeCase) return `/media-case/${encodeURIComponent(state.activeCase)}/${rel}`;
   return `/media/${rel}`;
 }
 
@@ -77,8 +81,11 @@ function renderHeader() {
   $("liveComposer").hidden = !state.live;
   $("offlinePromptBar").hidden = state.live;
   $("offlineHumanNotice").hidden = state.live;
-  $("exportBtn").hidden = Boolean(window.__CAP_STATIC_TREE__);
-  $("demoBtn").hidden = Boolean(window.__CAP_STATIC_TREE__);
+  const isStatic = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__);
+  $("exportBtn").hidden = isStatic;
+  $("demoBtn").hidden = isStatic || state.cases.length > 0;
+
+  renderGalleryBar();
 
   const tree = state.tree;
   if (!tree || !tree.prompt) {
@@ -106,6 +113,58 @@ function renderHeader() {
   $("runAiTakeoverBtn").disabled = disabled || !state.selectedBranch;
   $("previewDraftBtn").disabled = disabled || !state.forkTarget || !state.forkTarget.hasLatent;
   $("forkDenoiseBtn").disabled = disabled || !state.forkTarget || !state.forkTarget.hasLatent;
+}
+
+function renderGalleryBar() {
+  const bar = $("galleryBar");
+  const strip = $("galleryStrip");
+  if (!state.cases || state.cases.length < 2) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  strip.innerHTML = state.cases
+    .map((c) => {
+      const act = c.id === state.activeCase ? "active" : "";
+      return `
+        <button class="gallery-card ${act}" type="button" data-case-id="${escapeHtml(c.id)}">
+          <img class="gallery-thumb" src="${c.thumb}" alt="${escapeHtml(c.prompt)}">
+          <div>
+            <div class="gallery-title">${escapeHtml(c.prompt)}</div>
+            <div class="gallery-meta">${escapeHtml((c.backbone || "flux").toUpperCase())} · ${c.n_branches} branches</div>
+          </div>
+        </button>`;
+    })
+    .join("");
+  strip.querySelectorAll("[data-case-id]").forEach((btn) => {
+    btn.addEventListener("click", () => switchCase(btn.dataset.caseId));
+  });
+}
+
+async function switchCase(caseId) {
+  if (!caseId || caseId === state.activeCase || state.busy) return;
+  state.selectedBranch = null;
+  state.forkTarget = null;
+  state.activeDraft = null;
+  $("draftPreviewBox").hidden = true;
+  if (state.staticGallery && state.staticGallery[caseId]) {
+    state.activeCase = caseId;
+    applyPayload({
+      live: false,
+      busy: false,
+      config: {},
+      active_case: caseId,
+      cases: state.cases,
+      tree: state.staticGallery[caseId],
+    });
+    return;
+  }
+  try {
+    const data = await apiPost("/api/switch-case", { case_id: caseId });
+    applyPayload(data);
+  } catch (e) {
+    showError(e.message);
+  }
 }
 
 /* ---------- Rendering: Interactive Trajectory Tree + SVG Connectors ---------- */
@@ -465,13 +524,17 @@ function applyPayload(payload) {
   state.live = Boolean(payload.live);
   state.busy = Boolean(payload.busy);
   state.config = payload.config || {};
+  if (Array.isArray(payload.cases)) state.cases = payload.cases;
+  if (payload.active_case !== undefined) state.activeCase = payload.active_case;
   state.tree = payload.tree;
+  if (state.live && state.tree && state.tree.prompt) {
+    $("promptInput").value = state.tree.prompt;
+  }
   if (state.tree && state.tree.branches) {
     const sel = state.tree.selected_branch;
     if (!state.selectedBranch || !state.tree.branches[state.selectedBranch]) {
       state.selectedBranch = sel && state.tree.branches[sel] ? sel : state.tree.root_branch;
     }
-    // Default fork target to an intermediate frame of root/selected branch if unset
     if (!state.forkTarget && state.selectedBranch) {
       const b = state.tree.branches[state.selectedBranch];
       const mid = (b.frames || []).find((f) => f.step < state.tree.steps && f.step >= 20) || (b.frames || [])[0];
@@ -646,7 +709,24 @@ function bindUI() {
 
 document.addEventListener("DOMContentLoaded", () => {
   bindUI();
-  if (window.__CAP_STATIC_TREE__) {
+  if (window.__CAP_STATIC_GALLERY__) {
+    state.staticGallery = window.__CAP_STATIC_GALLERY__;
+    const ids = Object.keys(state.staticGallery);
+    const cases = ids.map((id) => {
+      const tr = state.staticGallery[id];
+      const bs = tr.branches || {};
+      const sel = bs[tr.selected_branch] || bs[tr.root_branch];
+      return {
+        id,
+        prompt: tr.prompt || id,
+        backbone: tr.backbone || "flux",
+        n_branches: Object.keys(bs).length,
+        thumb: sel ? sel.final_image || "" : "",
+      };
+    });
+    const first = ids[0];
+    applyPayload({ live: false, busy: false, config: {}, active_case: first, cases, tree: state.staticGallery[first] });
+  } else if (window.__CAP_STATIC_TREE__) {
     applyPayload({ live: false, busy: false, config: {}, tree: window.__CAP_STATIC_TREE__ });
   } else {
     refreshState();

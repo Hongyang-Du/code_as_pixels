@@ -1065,13 +1065,9 @@ def import_t2i_trace_to_tree(case_dir: str | Path, out_dir: str | Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def export_standalone_html(session_dir: str | Path, out_html: str | Path) -> Path:
-    """Bundle a `tree.json` session + its PNG images + Studio UI into one self-contained offline HTML file."""
-    sdir = Path(session_dir)
+def _embed_single_tree(sdir: Path) -> dict:
     tree = json.loads((sdir / "tree.json").read_text())
-    static_dir = Path(__file__).resolve().parents[1] / "studio" / "static"
 
-    # Inline all referenced images as compact data URLs so the HTML opens anywhere offline
     def _embed(rel_path: str | None) -> str | None:
         if not rel_path:
             return None
@@ -1090,12 +1086,27 @@ def export_standalone_html(session_dir: str | Path, out_html: str | Path) -> Pat
             f["preview"] = _embed(f.get("preview"))
             f["full_preview"] = _embed(f.get("full_preview")) or f["preview"]
             f["has_latent"] = False
+    return embedded
 
+
+def export_standalone_html(session_dir: str | Path, out_html: str | Path) -> Path:
+    """Bundle a single `tree.json` session OR a multi-case gallery directory into one self-contained offline HTML file."""
+    sdir = Path(session_dir)
+    static_dir = Path(__file__).resolve().parents[1] / "studio" / "static"
     html = (static_dir / "index.html").read_text()
     css = (static_dir / "styles.css").read_text()
     js = (static_dir / "app.js").read_text()
 
-    boot_script = f"<script>window.__CAP_STATIC_TREE__ = {json.dumps(embedded)};</script>"
+    if (sdir / "tree.json").exists():
+        embedded = _embed_single_tree(sdir)
+        boot_script = f"<script>window.__CAP_STATIC_TREE__ = {json.dumps(embedded)};</script>"
+    else:
+        case_dirs = sorted([d for d in sdir.iterdir() if d.is_dir() and (d / "tree.json").exists()])
+        if not case_dirs:
+            raise FileNotFoundError(f"No tree.json found in {sdir} or its subdirectories.")
+        gallery = {d.name: _embed_single_tree(d) for d in case_dirs}
+        boot_script = f"<script>window.__CAP_STATIC_GALLERY__ = {json.dumps(gallery)};</script>"
+
     html = html.replace('<link rel="stylesheet" href="styles.css">', f"<style>\n{css}\n</style>")
     html = html.replace('<script src="app.js" defer></script>', f"{boot_script}\n<script>\n{js}\n</script>")
 

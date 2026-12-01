@@ -198,6 +198,72 @@ img { display: block; max-width: 100%; }
   background: var(--band);
   border: 1px solid var(--hair-soft);
 }
+
+/* ---------- Multi-Case Gallery Switcher ---------- */
+.gallery-bar {
+  margin-top: 22px;
+}
+.gallery-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink2);
+  margin-bottom: 10px;
+}
+.gallery-strip {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.gallery-card {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 16px;
+  background: var(--band);
+  border: 1.5px solid var(--hair-soft);
+  text-align: left;
+  max-width: 300px;
+  transition: border-color 0.16s var(--ease), background 0.16s var(--ease), transform 0.15s var(--ease);
+}
+.gallery-card:hover {
+  border-color: #b8b8bf;
+  transform: translateY(-1px);
+}
+.gallery-card.active {
+  background: #fff;
+  border-color: var(--blue);
+  box-shadow: 0 4px 14px rgba(0, 113, 227, 0.1);
+}
+.gallery-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 11px;
+  object-fit: cover;
+  background: var(--fill);
+  flex-shrink: 0;
+}
+.gallery-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.28;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gallery-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink2);
+  margin-top: 3px;
+}
 .composer-row {
   display: flex;
   gap: 12px;

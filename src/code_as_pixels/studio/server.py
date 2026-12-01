@@ -278,7 +278,7 @@ def create_builtin_demo_tree(out_dir: str | Path) -> Path:
 
 
 class StudioServer:
-    """State holder for live/offline Studio HTTP server."""
+    """State holder for live/offline Studio HTTP server (supports single session OR multi-case gallery)."""
 
     def __init__(
         self,
@@ -288,19 +288,76 @@ class StudioServer:
         backbone=None,
     ):
         self.live = live
-        self.session_dir = Path(session_dir)
-        self.session_dir.mkdir(parents=True, exist_ok=True)
+        self.root_dir = Path(session_dir)
+        self.root_dir.mkdir(parents=True, exist_ok=True)
         self.cfg = cfg or T2IConfig()
+        self._shared_backbone = backbone
 
-        # Auto-convert a plain CLI `trace.json` folder into `tree.json` when opening offline
-        if not (self.session_dir / "tree.json").exists() and (self.session_dir / "trace.json").exists():
-            import_t2i_trace_to_tree(self.session_dir, self.session_dir)
+        # Detect multi-case gallery (subfolders with tree.json or trace.json) vs single session
+        self.case_dirs: dict[str, Path] = {}
+        self.active_case: str | None = None
+        self._scan_gallery()
 
-        self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=backbone)
+        if self.case_dirs:
+            self.active_case = next(iter(self.case_dirs.keys()))
+            self.session_dir = self.case_dirs[self.active_case]
+        else:
+            self.session_dir = self.root_dir
+            if not (self.session_dir / "tree.json").exists() and (self.session_dir / "trace.json").exists():
+                import_t2i_trace_to_tree(self.session_dir, self.session_dir)
+
+        self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=self._shared_backbone)
         self._job_lock = threading.Lock()
         self._busy = False
         self._last_status: dict = {"event": "idle", "message": "Ready"}
         self._listeners: list[queue.Queue] = []
+
+    def _scan_gallery(self) -> None:
+        if (self.root_dir / "tree.json").exists() or (self.root_dir / "trace.json").exists():
+            return
+        found: dict[str, Path] = {}
+        for sub in sorted(self.root_dir.iterdir()):
+            if not sub.is_dir():
+                continue
+            if not (sub / "tree.json").exists() and (sub / "trace.json").exists():
+                import_t2i_trace_to_tree(sub, sub)
+            if (sub / "tree.json").exists():
+                found[sub.name] = sub
+        self.case_dirs = found
+
+    def switch_case(self, case_id: str) -> dict:
+        self._scan_gallery()
+        if case_id not in self.case_dirs:
+            raise KeyError(f"Unknown case_id: {case_id!r}")
+        if self.session._bb is not None:
+            self._shared_backbone = self.session._bb
+        self.active_case = case_id
+        self.session_dir = self.case_dirs[case_id]
+        self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=self._shared_backbone)
+        self.broadcast({"event": "tree_updated", "message": f"Switched to {case_id}"})
+        return self.state_payload()
+
+    def _gallery_summary(self) -> list[dict]:
+        self._scan_gallery()
+        out: list[dict] = []
+        for cid, cdir in self.case_dirs.items():
+            try:
+                tr = json.loads((cdir / "tree.json").read_text())
+                bs = tr.get("branches", {})
+                sel = bs.get(tr.get("selected_branch")) or bs.get(tr.get("root_branch"))
+                thumb = f"/media-case/{cid}/{sel['final_image']}" if (sel and sel.get("final_image")) else ""
+                out.append(
+                    dict(
+                        id=cid,
+                        prompt=tr.get("prompt", cid),
+                        backbone=tr.get("backbone", "flux"),
+                        n_branches=len(bs),
+                        thumb=thumb,
+                    )
+                )
+            except Exception:
+                continue
+        return out
 
     def broadcast(self, payload: dict) -> None:
         self._last_status = payload
@@ -324,6 +381,8 @@ class StudioServer:
             live=self.live,
             busy=self._busy,
             status=self._last_status,
+            active_case=self.active_case,
+            cases=self._gallery_summary(),
             config=dict(
                 backbone=self.cfg.backbone,
                 vlm_backend=self.cfg.vlm_backend,
@@ -427,15 +486,26 @@ def _make_handler(studio: StudioServer):
                     studio.unsubscribe(q)
                 return
             if p == "/api/export-html":
-                if not (studio.session_dir / "tree.json").exists():
+                export_src = studio.root_dir if studio.case_dirs else studio.session_dir
+                if not studio.case_dirs and not (studio.session_dir / "tree.json").exists():
                     return self._send_json({"error": "No tree to export yet."}, status=400)
                 with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as tf:
                     out_p = Path(tf.name)
                 try:
-                    export_standalone_html(studio.session_dir, out_p)
+                    export_standalone_html(export_src, out_p)
                     return self._send_file(out_p, "text/html; charset=utf-8", download_name="code_as_pixels_tree.html")
                 finally:
                     out_p.unlink(missing_ok=True)
+            if p.startswith("/media-case/"):
+                rest = p[len("/media-case/") :].lstrip("/")
+                parts = rest.split("/", 1)
+                if len(parts) != 2 or parts[0] not in studio.case_dirs:
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                cdir = studio.case_dirs[parts[0]]
+                target = (cdir / parts[1]).resolve()
+                if not str(target).startswith(str(cdir.resolve())):
+                    return self.send_error(HTTPStatus.FORBIDDEN)
+                return self._send_file(target)
             if p.startswith("/media/"):
                 rel = p[len("/media/") :].lstrip("/")
                 target = (studio.session_dir / rel).resolve()
@@ -455,6 +525,13 @@ def _make_handler(studio: StudioServer):
 
             if p == "/api/demo":
                 return self._send_json(studio.load_demo())
+
+            if p == "/api/switch-case":
+                cid = str(body.get("case_id", ""))
+                try:
+                    return self._send_json(studio.switch_case(cid))
+                except Exception as e:
+                    return self._send_json({"error": str(e)}, status=400)
 
             if p == "/api/select":
                 bid = body.get("branch_id")
@@ -545,7 +622,10 @@ def serve_studio(
 ) -> None:
     """Start the Code as Pixels Trajectory Studio web server."""
     sdir = Path(session_dir)
-    if demo or (not live and not (sdir / "tree.json").exists() and not (sdir / "trace.json").exists()):
+    has_subcases = sdir.is_dir() and any(
+        d.is_dir() and ((d / "tree.json").exists() or (d / "trace.json").exists()) for d in sdir.iterdir()
+    )
+    if demo or (not live and not has_subcases and not (sdir / "tree.json").exists() and not (sdir / "trace.json").exists()):
         create_builtin_demo_tree(sdir)
 
     studio = StudioServer(sdir, live=live, cfg=cfg)
