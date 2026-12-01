@@ -390,7 +390,7 @@ img { display: block; max-width: 100%; }
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 1;
+  z-index: 3;
 }
 .tree-content {
   position: relative;
@@ -412,16 +412,19 @@ img { display: block; max-width: 100%; }
 .branch-row {
   display: grid;
   align-items: center;
-  padding: 14px 0;
+  padding: 18px 0;
   border-radius: 16px;
   transition: background 0.15s var(--ease);
   position: relative;
+  z-index: 1;
 }
-.branch-row:hover { background: rgba(245, 245, 247, 0.7); }
-.branch-row.selected { background: #f2f7ff; }
-.branch-row.selected.author-human { background: #eef9f7; }
+.branch-row:hover { background: rgba(245, 245, 247, 0.55); }
+.branch-row.selected { background: rgba(0, 113, 227, 0.055); }
+.branch-row.selected.author-human { background: rgba(15, 118, 110, 0.06); }
 
 .branch-meta {
+  position: relative;
+  z-index: 4;
   padding: 4px 14px 4px 10px;
   cursor: pointer;
 }
@@ -438,6 +441,11 @@ img { display: block; max-width: 100%; }
 .badge-base { background: var(--fill); color: var(--ink); }
 .badge-ai { background: var(--blue-soft); color: var(--blue-ink); }
 .badge-human { background: var(--human-soft); color: var(--human-ink); }
+.badge-collab {
+  background: linear-gradient(90deg, var(--blue-soft), var(--human-soft));
+  color: var(--ink);
+  border: 1px solid #c5dff3;
+}
 .badge-star { background: #fef3c7; color: #92400e; }
 
 .branch-summary {
@@ -459,11 +467,12 @@ img { display: block; max-width: 100%; }
   align-items: center;
   justify-content: center;
   position: relative;
-  min-height: 108px;
+  min-height: 120px;
 }
 
 .step-card {
   position: relative;
+  z-index: 4;
   width: 88px;
   height: 88px;
   border-radius: 14px;
@@ -515,18 +524,37 @@ img { display: block; max-width: 100%; }
 }
 .step-card:hover .step-hover-pill { opacity: 1; }
 
-.code-pill-tag {
-  margin-top: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
+.fork-callout {
+  position: relative;
+  z-index: 5;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  max-width: 168px;
+  text-align: center;
   border: 1px solid transparent;
-  white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  line-height: 1.25;
 }
-.code-pill-ai { background: var(--blue-soft); color: var(--blue-ink); border-color: #c5dfff; }
-.code-pill-human { background: var(--human-soft); color: var(--human-ink); border-color: #b7e4dc; }
+.fork-callout-meta {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.85;
+  margin-bottom: 2px;
+}
+.fork-callout-text {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+.code-pill-ai { background: #ffffff; color: var(--blue-ink); border-color: #b7d6fb; }
+.code-pill-human { background: #ffffff; color: var(--human-ink); border-color: #a7ddd4; }
+.code-pill-collab { background: #ffffff; color: var(--human-ink); border-color: #93c5fd; }
 
 /* ---------- Workbench Cards ---------- */
 .sec-work { padding: 36px 0 64px; }

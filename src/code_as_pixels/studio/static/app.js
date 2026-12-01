@@ -194,12 +194,29 @@ function renderTree() {
 
   for (const b of branches) {
     const isSel = b.id === state.selectedBranch;
-    const badgeCls = b.author === "ai" ? "badge-ai" : b.author === "human" ? "badge-human" : "badge-base";
-    const authorLbl = b.author === "ai" ? "AI" : b.author === "human" ? "Human" : "Base";
+    const parent = b.parent_branch ? tree.branches[b.parent_branch] : null;
+    const isHumanOnAi = b.author === "human" && parent && parent.author === "ai";
+    const isAiOnHuman = b.author === "ai" && parent && parent.author === "human";
+    const badgeCls = isHumanOnAi || isAiOnHuman
+      ? "badge-collab"
+      : b.author === "ai"
+      ? "badge-ai"
+      : b.author === "human"
+      ? "badge-human"
+      : "badge-base";
+    const authorLbl = isHumanOnAi
+      ? "Human × AI"
+      : isAiOnHuman
+      ? "AI × Human"
+      : b.author === "ai"
+      ? "AI"
+      : b.author === "human"
+      ? "Human"
+      : "Base";
     const star = b.winner || b.ai_accepted ? `<span class="branch-badge badge-star">★ Selected</span>` : "";
     const stepMeta =
       b.parent_branch != null
-        ? `from ${b.parent_branch} · t${b.edit_step} → t${b.reentry_step}`
+        ? `from ${parent ? parent.label : b.parent_branch} · t${b.edit_step} → t${b.reentry_step}`
         : `t0 → t${T} · ${b.nfe || T} NFE`;
 
     html += `<div class="branch-row author-${b.author} ${isSel ? "selected" : ""}" data-branch="${b.id}" style="grid-template-columns:${gridCols}">`;
@@ -210,11 +227,22 @@ function renderTree() {
           ${star}
         </div>
         <div class="branch-summary">${escapeHtml(b.short_summary || b.label)}</div>
-        <div class="branch-sub">${stepMeta}</div>
+        <div class="branch-sub">${escapeHtml(stepMeta)}</div>
       </div>`;
 
     const frameByStep = {};
     for (const f of b.frames || []) frameByStep[Number(f.step)] = f;
+    const renderedSteps = (b.frames || []).filter((f) => f.preview).map((f) => Number(f.step)).sort((a, c) => a - c);
+    const hasDraftEntry =
+      b.parent_branch != null && !frameByStep[Number(b.reentry_step)] && Boolean(b.draft_view || b.draft);
+    const calloutStep =
+      b.parent_branch != null
+        ? hasDraftEntry
+          ? Number(b.reentry_step)
+          : renderedSteps.length
+          ? renderedSteps[0]
+          : T
+        : null;
 
     for (const k of cols) {
       const f = frameByStep[k];
@@ -234,11 +262,30 @@ function renderTree() {
             <img src="${mediaUrl(f.preview)}" alt="${b.label} step ${k}" loading="lazy">
             <span class="step-hover-pill">${hoverText}</span>
           </div>`;
-        if (b.parent_branch && k === Number(b.reentry_step)) {
-          const pillCls = b.author === "human" ? "code-pill-human" : "code-pill-ai";
-          const verb = b.reentry_step < b.edit_step ? `Rewind ${b.edit_step}→${b.reentry_step}` : `Code @ t${b.edit_step}`;
-          html += `<span class="code-pill-tag ${pillCls}" data-select-branch="${b.id}">&lt;/&gt; ${verb}</span>`;
+        if (calloutStep !== null && k === calloutStep) {
+          const pillCls = isHumanOnAi || isAiOnHuman ? "code-pill-collab" : b.author === "human" ? "code-pill-human" : "code-pill-ai";
+          const verb = b.reentry_step < b.edit_step ? `Rewind t${b.edit_step}→t${b.reentry_step}` : `Fork @ t${b.edit_step}`;
+          const reviseText = (b.short_summary || b.instruction || b.label).trim();
+          html += `
+            <div class="fork-callout ${pillCls}" data-select-branch="${b.id}" title="${escapeHtml(b.instruction || b.diagnosis || reviseText)}">
+              <span class="fork-callout-meta">&lt;/&gt; ${authorLbl} · ${verb}</span>
+              <span class="fork-callout-text">${escapeHtml(reviseText)}</span>
+            </div>`;
         }
+      } else if (b.parent_branch != null && k === Number(b.reentry_step) && !frameByStep[k] && b.draft_view) {
+        // Show the code draft thumbnail right at the re-entry step when the branch has no separate preview at reentry_step!
+        const pillCls = isHumanOnAi || isAiOnHuman ? "code-pill-collab" : b.author === "human" ? "code-pill-human" : "code-pill-ai";
+        const verb = b.reentry_step < b.edit_step ? `Rewind t${b.edit_step}→t${b.reentry_step}` : `Code @ t${b.edit_step}`;
+        const reviseText = (b.short_summary || b.instruction || b.label).trim();
+        html += `
+          <div class="step-card" data-select-branch="${b.id}">
+            <img src="${mediaUrl(b.draft_view || b.draft)}" alt="${b.label} code draft" loading="lazy">
+            <span class="step-hover-pill">Code Draft</span>
+          </div>
+          <div class="fork-callout ${pillCls}" data-select-branch="${b.id}" title="${escapeHtml(b.instruction || b.diagnosis || reviseText)}">
+            <span class="fork-callout-meta">&lt;/&gt; ${authorLbl} · ${verb}</span>
+            <span class="fork-callout-text">${escapeHtml(reviseText)}</span>
+          </div>`;
       }
       html += `</div>`;
     }
@@ -291,31 +338,43 @@ function drawConnectors(branches) {
   };
 
   for (const b of branches) {
-    const stroke = b.author === "ai" ? "#0071e3" : b.author === "human" ? "#0f766e" : "#b8b8bf";
-    // Horizontal rail across this branch's rendered frames
-    const frames = (b.frames || []).filter((f) => f.preview).sort((a, c) => a.step - c.step);
-    for (let i = 0; i + 1 < frames.length; i++) {
-      const p1 = centerOf(b.id, frames[i].step);
-      const p2 = centerOf(b.id, frames[i + 1].step);
+    const isSel = b.id === state.selectedBranch;
+    const stroke = b.author === "ai" ? "#0071e3" : b.author === "human" ? "#0f766e" : "#8e8e93";
+    const railW = isSel ? 2.8 : 2.2;
+    const forkW = isSel ? 3.2 : 2.5;
+    const frameSteps = (b.frames || []).filter((f) => f.preview).map((f) => Number(f.step));
+    const hasDraftEntry =
+      b.parent_branch != null && !frameSteps.includes(Number(b.reentry_step)) && Boolean(b.draft_view || b.draft);
+    const allSteps = Array.from(new Set(hasDraftEntry ? [Number(b.reentry_step), ...frameSteps] : frameSteps)).sort(
+      (a, c) => a - c
+    );
+
+    // Horizontal rail connecting every rendered node on this branch
+    for (let i = 0; i + 1 < allSteps.length; i++) {
+      const p1 = centerOf(b.id, allSteps[i]);
+      const p2 = centerOf(b.id, allSteps[i + 1]);
       if (p1 && p2) {
-        paths.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="2.2" stroke-opacity="0.45" />`);
+        paths.push(
+          `<line x1="${p1.x + p1.r.width / 2}" y1="${p1.y}" x2="${p2.x - p2.r.width / 2}" y2="${p2.y}" stroke="${stroke}" stroke-width="${railW}" stroke-opacity="${isSel ? 0.85 : 0.45}" stroke-linecap="round" />`
+        );
       }
     }
 
-    // Bezier fork curve from parent(edit_step) -> child(reentry_step or first frame)
-    if (b.parent_branch) {
+    // Bezier fork curve from parent(edit_step) bottom edge -> child entry node top edge
+    if (b.parent_branch && allSteps.length) {
       const src = centerOf(b.parent_branch, b.edit_step);
-      const targetStep = frames.length ? frames[0].step : b.reentry_step;
-      const dst = centerOf(b.id, targetStep);
+      const dst = centerOf(b.id, allSteps[0]);
       if (src && dst) {
-        const midY = src.y + (dst.y - src.y) * 0.55;
+        const y1 = src.y + src.r.height / 2 + 2;
+        const y2 = dst.y - dst.r.height / 2 - 2;
+        const midY = y1 + (y2 - y1) * 0.55;
         const isRewind = Number(b.reentry_step) < Number(b.edit_step);
-        const d = `M ${src.x} ${src.y + 42} C ${src.x} ${midY}, ${dst.x} ${midY}, ${dst.x} ${dst.y - 44}`;
+        const d = `M ${src.x} ${y1} C ${src.x} ${midY}, ${dst.x} ${midY}, ${dst.x} ${y2}`;
         paths.push(
-          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.6" ${isRewind ? 'stroke-dasharray="6 4"' : ""} stroke-linecap="round" />`
+          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${forkW}" stroke-opacity="${isSel ? 0.95 : 0.65}" ${isRewind ? 'stroke-dasharray="6 4"' : ""} stroke-linecap="round" />`
         );
-        paths.push(`<circle cx="${src.x}" cy="${src.y + 42}" r="4" fill="${stroke}" />`);
-        paths.push(`<circle cx="${dst.x}" cy="${dst.y - 44}" r="4.5" fill="${stroke}" />`);
+        paths.push(`<circle cx="${src.x}" cy="${y1}" r="4" fill="${stroke}" />`);
+        paths.push(`<circle cx="${dst.x}" cy="${y2}" r="4.5" fill="${stroke}" />`);
       }
     }
   }

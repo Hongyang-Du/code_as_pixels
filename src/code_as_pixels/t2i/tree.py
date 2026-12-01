@@ -404,6 +404,10 @@ class TrajectoryTreeSession:
         t0 = time.time()
         ctr = NFECounter()
         cap_steps = [s for s in self.tree["interactive_steps"] if s > reentry_step]
+        # Ensure even late re-entry branches (e.g. step 42) still cache one forkable checkpoint
+        # so humans or follow-up AI rounds can always branch off any completed branch.
+        if not cap_steps and reentry_step < T - 2:
+            cap_steps = [min(T - 2, reentry_step + max(2, (T - reentry_step) // 2))]
 
         def _vel(x, s):
             ctr.nfe += 1
