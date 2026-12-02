@@ -43,7 +43,8 @@ const view = { L: null, chain: null, u: 0, stop: null, hover: null, playing: fal
 
 const $ = (id) => document.getElementById(id);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const IS_STATIC = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__);
+const STATIC_SITE = window.__CAP_STATIC_SITE__ ? String(window.__CAP_STATIC_SITE__).replace(/\/+$/, "") : "";
+const IS_STATIC = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__ || STATIC_SITE);
 
 const ICON = {
   play: '<svg viewBox="0 0 16 16"><path d="M4.5 2.6v10.8L13.4 8z" fill="currentColor"/></svg>',
@@ -62,6 +63,12 @@ function escapeHtml(s) {
 function mediaUrl(rel, w) {
   if (!rel) return "";
   if (rel.startsWith("data:") || rel.startsWith("http")) return rel;
+  if (STATIC_SITE) {
+    if (rel.startsWith("./") || rel.startsWith("data/") || rel.startsWith(STATIC_SITE)) return rel;
+    if (rel.startsWith("/")) return rel;
+    if (state.activeCase) return `${STATIC_SITE}/cases/${encodeURIComponent(state.activeCase)}/${rel}`;
+    return `${STATIC_SITE}/${rel}`;
+  }
   const ver = state.tree && state.tree.updated_at ? state.tree.updated_at : "";
   const appendQ = (url) => {
     const params = [];
@@ -1056,9 +1063,14 @@ function renderHero() {
     }
   }
 
-  const shownCases = state.bbFilter === "all"
+  const bbRank = (c) => {
+    const i = ["flux", "flux2", "qwen", "sd35"].indexOf(String(c.backbone || "flux").toLowerCase());
+    return i < 0 ? 9 : i;
+  };
+  const shownCases = (state.bbFilter === "all"
     ? taskCases
-    : taskCases.filter((c) => String(c.backbone || "flux").toLowerCase() === state.bbFilter);
+    : taskCases.filter((c) => String(c.backbone || "flux").toLowerCase() === state.bbFilter)
+  ).slice().sort((a, b) => bbRank(a) - bbRank(b));
   const tray = $("cases");
   tray.hidden = shownCases.length < 2 && !multiBb;
   if (!tray.hidden) {
@@ -1066,10 +1078,11 @@ function renderHero() {
     if (tray.dataset.sig !== sig) {
       tray.dataset.sig = sig;
       tray.innerHTML = shownCases
-        .map((c) => {
+        .map((c, i) => {
+          const brk = i > 0 && bbRank(c) !== bbRank(shownCases[i - 1]) ? " brk" : "";
           const tag = backboneShort(c.backbone);
           const badge = multiBb ? `<em class="bb-tag ${tag.cls}">${escapeHtml(tag.text)}</em>` : "";
-          return `<button class="case" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span>${badge}</button>`;
+          return `<button class="case${brk}" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span>${badge}</button>`;
         })
         .join("");
     }
@@ -1226,7 +1239,7 @@ function initCurtain() {
 // while that step is still mostly noise. Editing: the code repaints the photograph itself and the model renders it in.
 // The two examples come from the gallery and stay put while the page below moves from case to case.
 const TZ_STEPS = [["prompt", 1400], ["pass", 2600], ["look", 1700], ["write", 2600], ["paint", 1500], ["render", 2600], ["rest", 2000], ["back", 700]];
-const tz = { trees: {}, pending: {}, ar: {}, ex: {}, task: "", auto: true, key: "", d: null, t0: 0, raf: 0, visible: false, ready: false, typedP: -1, typedC: -1, pic: "", painted: null, rev: -1, lit: {}, dots: [] };
+const tz = { trees: {}, pending: {}, ar: {}, ex: {}, task: "", key: "", d: null, t0: 0, raf: 0, visible: false, ready: false, typedP: -1, typedC: -1, pic: "", painted: null, rev: -1, lit: {}, dots: [] };
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
@@ -1243,6 +1256,7 @@ function teaserSnippet(code) {
 
 function tzUrl(ex, rel, w) {
   if (!rel || !ex.id || /^(data:|http|\/)/.test(rel)) return mediaUrl(rel, w);
+  if (STATIC_SITE) return `${STATIC_SITE}/cases/${encodeURIComponent(ex.id)}/${rel}`;
   const v = ex.tree.updated_at ? `&v=${encodeURIComponent(ex.tree.updated_at)}` : "";
   return `/media-case/${encodeURIComponent(ex.id)}/${rel}?w=${w}${v}`;
 }
@@ -1258,14 +1272,23 @@ function tzPick(tree) {
 
 function tzFetch(id) {
   if (tz.pending[id]) return;
-  tz.pending[id] = fetch(`/media-case/${encodeURIComponent(id)}/tree.json`)
+  const url = STATIC_SITE
+    ? `${STATIC_SITE}/cases/${encodeURIComponent(id)}/tree.json`
+    : `/media-case/${encodeURIComponent(id)}/tree.json?t=1`;
+  tz.pending[id] = fetch(url)
     .then((r) => (r.ok ? r.json() : null))
     .then((tree) => {
-      if (!tree || !tree.branches) return;
-      tz.trees[id] = tree;
+      tz.trees[id] = tree && tree.branches ? tree : null;
+      if (STATIC_SITE && tz.trees[id]) {
+        state.staticGallery = state.staticGallery || {};
+        state.staticGallery[id] = tz.trees[id];
+      }
       syncTeaser();
     })
-    .catch(() => {});
+    .catch(() => {
+      tz.trees[id] = null;
+      syncTeaser();
+    });
 }
 
 function syncTeaser() {
@@ -1286,9 +1309,10 @@ function syncTeaser() {
     ex[state.tree.task === "ti2i" ? "ti2i" : "t2i"] = { id: null, tree: state.tree };
   }
   tz.ex = ex;
-  if (!ex[tz.task]) tz.task = ex.t2i ? "t2i" : ex.ti2i ? "ti2i" : "";
-  $("tzSeg").hidden = !(ex.t2i && ex.ti2i);
+  // The task switch in the bar turns the whole page, this section included.
+  tz.task = ex[state.task] ? state.task : ex.t2i ? "t2i" : ex.ti2i ? "ti2i" : "";
   buildTeaser();
+  buildMix();
 }
 
 // Width over height of an example's picture; 0 until a photograph has told us its size.
@@ -1305,19 +1329,18 @@ function tzAspect(ex) {
       if (!im.naturalHeight) return;
       tz.ar[key] = fit(im.naturalWidth / im.naturalHeight);
       tzShape();
+      buildMix();
     };
     im.src = tzUrl(ex, (root && root.final_image) || "", THUMB_W);
   }
   return tz.ar[key];
 }
 
-// The figure keeps the height of its taller example, so nothing below it moves when the two trade places.
 function tzShape() {
   const fig = $("tzFig");
-  const all = ["t2i", "ti2i"].map((t) => (tz.ex[t] ? tzAspect(tz.ex[t]) : 0)).filter(Boolean);
   const cur = tz.ex[tz.task] ? tzAspect(tz.ex[tz.task]) : 0;
   fig.style.setProperty("--ar", String(cur || 1));
-  fig.style.setProperty("--arm", String(all.length ? Math.min(...all) : 1));
+  fig.style.setProperty("--arm", String(cur || 1));
 }
 
 function buildTeaser() {
@@ -1334,7 +1357,6 @@ function buildTeaser() {
   const root = chain[0];
   const b = chain[1];
   sec.hidden = false;
-  for (const btn of $("tzSeg").children) btn.setAttribute("aria-pressed", String(btn.dataset.tz === tz.task));
   tzShape();
   const W = Math.floor($("tzRail").clientWidth);
   const key = `${tz.task}|${ex.id || ""}|${tree.updated_at || ""}|${b.id}|${W}`;
@@ -1457,13 +1479,6 @@ function tzFrame(now) {
   const total = steps.reduce((a, st) => a + st[1], 0);
   let t = now - tz.t0;
   if (t >= total) {
-    // One take each, turn and turn about, until someone picks one.
-    const other = tz.task === "t2i" ? "ti2i" : "t2i";
-    if (tz.auto && tz.ex[other]) {
-      tz.task = other;
-      buildTeaser();
-      return;
-    }
     tz.t0 = now;
     t = 0;
   }
@@ -1614,17 +1629,6 @@ function tzApply(i, f) {
 function initTeaser() {
   const sec = $("teaser");
   new ResizeObserver(() => buildTeaser()).observe($("tzRail"));
-  $("tzSeg").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-tz]");
-    if (!btn || !tz.ex[btn.dataset.tz]) return;
-    tz.auto = false;
-    if (btn.dataset.tz === tz.task) {
-      tz.t0 = performance.now();
-      return;
-    }
-    tz.task = btn.dataset.tz;
-    buildTeaser();
-  });
   if (!("IntersectionObserver" in window)) {
     tz.visible = true;
     return;
@@ -1636,6 +1640,225 @@ function initTeaser() {
     tz.t0 = performance.now();
     if (!REDUCED && tz.ready && !tz.raf) tz.raf = requestAnimationFrame(tzFrame);
   }, { threshold: 0.2 }).observe(sec);
+}
+
+/* ---------- One sampler: SDEdit and FlowEdit as the two ends of one dial ---------- */
+
+// v = v_tar - lam * (v_src - v_lin). The dial sweeps lam from 0 (SDEdit) to 1 (FlowEdit), then stops at the
+// settings one gallery edit really ran with, round by round, and shows what each of them rendered.
+// Drawn like a row of the edit tree: the outline is the noise level of the start step, the path keeps 1 - lam of it.
+const MIX_MS = { hold: 700, sweep: 3400, glide: 800, run: 1500, rest: 1400, back: 600 };
+const mix = { key: "", d: null, t0: 0, raf: 0, visible: false, ready: false, painted: null, rev: -1, a: "", b: "" };
+
+function mixRounds(tree) {
+  return editOrder(tree).rows
+    .map((b) => ({ b, k: editKnobs(tree, b) }))
+    .filter((r) => r.k.mode !== "code_only" && r.b.final_image)
+    .slice(0, 3);
+}
+
+// The edit whose rounds sit furthest apart on the dial.
+function mixPick() {
+  if (state.task !== "ti2i") return null;
+  if (!state.cases.length) {
+    const rounds = hasTree() && state.tree.task === "ti2i" ? mixRounds(state.tree) : [];
+    return rounds.length ? { id: null, tree: state.tree, rounds } : null;
+  }
+  let best = null;
+  let waiting = false;
+  for (const c of state.cases) {
+    if ((c.task || "t2i") !== "ti2i" || (c.n_branches || 0) < 2) continue;
+    const tree = (state.staticGallery && state.staticGallery[c.id]) || tz.trees[c.id];
+    if (tree === undefined) {
+      waiting = true;
+      tzFetch(c.id);
+      continue;
+    }
+    const rounds = tree ? mixRounds(tree) : [];
+    if (!rounds.length) continue;
+    const ls = rounds.map((r) => r.k.lam);
+    const spread = Math.max(...ls) - Math.min(...ls);
+    if (!best || spread > best.spread) best = { id: c.id, tree, rounds, spread };
+  }
+  return waiting ? null : best;
+}
+
+function buildMix() {
+  const sec = $("mix");
+  const ex = mixPick();
+  if (!ex) {
+    sec.hidden = true;
+    mix.key = "";
+    mix.d = null;
+    return;
+  }
+  sec.hidden = false;
+  const ar = tzAspect(ex) || 1;
+  $("mixFig").style.setProperty("--ar", String(ar));
+  $("mixFig").dataset.shape = ar < 0.9 ? "tall" : "";
+  const plot = $("mixPlot");
+  const W = Math.floor(plot.clientWidth);
+  const H = Math.floor(plot.clientHeight);
+  const key = `${ex.id || ""}|${ex.tree.updated_at || ""}|${W}|${H}`;
+  if (W <= 0 || H <= 0 || key === mix.key) return;
+  mix.key = key;
+
+  const xa = 12;
+  const xb = W - 12;
+  const yb = H - 14;
+  const d = { xa, xb, xp: xa + (xb - xa) * 0.26, yb, Hmax: H - 46 };
+  d.rounds = ex.rounds.map((r) => ({
+    lam: r.k.lam,
+    sigma: r.k.sigma,
+    fresh: r.k.fresh,
+    won: Boolean(r.b.winner || r.b.ai_accepted || r.b.id === ex.tree.selected_branch),
+    gap: Math.max(7, Math.round((xb - xa) * 1.12 / Math.max(1, r.k.steps))),
+    draft: tzUrl(ex, r.b.draft_view || r.b.draft || r.b.final_image, FULL_W),
+    fin: tzUrl(ex, r.b.final_image, FULL_W),
+    veil: veilMake(`mix|${ex.id || ""}|${ex.tree.updated_at || ""}|${r.b.id}`, ex.tree.seed, r.b.mask ? tzUrl(ex, r.b.mask, 256) : "", 144),
+  }));
+  // The tallest outline fills the plot; the others keep their proportion to it.
+  d.smax = Math.max(...d.rounds.map((r) => r.sigma), 0.05);
+  const s0 = d.rounds[0].sigma;
+  d.segs = [
+    { k: "hold", ms: MIX_MS.hold, r: 0, l0: 0, l1: 0, s0, s1: s0 },
+    { k: "sweep", ms: MIX_MS.sweep, r: 0, l0: 0, l1: 1, s0, s1: s0 },
+    { k: "hold", ms: MIX_MS.hold, r: 0, l0: 1, l1: 1, s0, s1: s0 },
+  ];
+  let pl = 1;
+  let ps = s0;
+  d.rounds.forEach((r, i) => {
+    d.segs.push({ k: "glide", ms: MIX_MS.glide, r: i, l0: pl, l1: r.lam, s0: ps, s1: r.sigma });
+    d.segs.push({ k: "run", ms: MIX_MS.run, r: i, l0: r.lam, l1: r.lam, s0: r.sigma, s1: r.sigma });
+    d.segs.push({ k: "rest", ms: MIX_MS.rest, r: i, l0: r.lam, l1: r.lam, s0: r.sigma, s1: r.sigma });
+    pl = r.lam;
+    ps = r.sigma;
+  });
+  d.segs.push({ k: "back", ms: MIX_MS.back, r: d.rounds.length - 1, l0: pl, l1: pl, s0: ps, s1: ps });
+  d.total = d.segs.reduce((a, sg) => a + sg.ms, 0);
+
+  const svg = $("mixSvg");
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `<path class="held-area" id="mixHeld"/><path class="hill" id="mixHill"/><path class="rail" d="M${xa} ${yb}H${xb}"/><path class="rail env lit" id="mixEnv"/><path class="lit a-ai" id="mixPath"/><circle class="dot a-ai on" cx="${xa}" cy="${yb}" r="4"/><circle class="dot a-ai on" cx="${xb}" cy="${yb}" r="4"/>`;
+  $("mixPins").innerHTML = d.rounds.map((r) => `<b style="left:${(r.lam * 100).toFixed(1)}%"></b>`).join("");
+  $("mixOk").innerHTML = ICON.check;
+
+  mix.d = d;
+  mix.a = mix.b = "";
+  mix.painted = null;
+  mix.ready = false;
+  mixApply(d.segs[0], 0);
+  settle(d.rounds.flatMap((r) => [r.draft, r.fin]), 1500).then(() => {
+    if (mix.key !== key) return;
+    mix.ready = true;
+    mix.t0 = performance.now();
+    if (REDUCED) mixApply(d.segs[d.segs.length - 2], 1);
+    else if (mix.visible && !mix.raf) mix.raf = requestAnimationFrame(mixFrame);
+  });
+}
+
+function mixFrame(now) {
+  mix.raf = 0;
+  const d = mix.d;
+  if (!d || !mix.ready || !mix.visible || $("mix").hidden) return;
+  let t = (now - mix.t0) % d.total;
+  let i = 0;
+  while (t >= d.segs[i].ms) t -= d.segs[i++].ms;
+  mixApply(d.segs[i], t / d.segs[i].ms);
+  mix.raf = requestAnimationFrame(mixFrame);
+}
+
+// Segment sg of the loop, f of the way through it.
+function mixApply(sg, f) {
+  const d = mix.d;
+  if (!d) return;
+  const fig = $("mixFig");
+  const set = (k, v) => fig.style.setProperty(k, String(Math.round(v * 1000) / 1000));
+  const n = (v) => Math.round(v * 10) / 10;
+  const r = d.rounds[sg.r];
+  const moving = sg.k === "sweep" || sg.k === "glide";
+  const e = moving ? ease(f) : 1;
+  const lam = sg.l0 + (sg.l1 - sg.l0) * e;
+  const sigma = sg.s0 + (sg.s1 - sg.s0) * e;
+  const later = sg.k === "glide" && sg.r > 0;
+
+  // The playhead waits on the crest, where the edit starts, and comes down the slope when a round is rendered.
+  let kt = 0;
+  let kop = 1;
+  if (sg.k === "run") kt = ease(f);
+  else if (sg.k === "rest" || sg.k === "back") kt = 1;
+  else if (later) {
+    kt = f < 0.5 ? 1 : 0;
+    kop = Math.abs(2 * f - 1);
+  }
+
+  const { xa, xb, xp, yb } = d;
+  const hill = (h) => `M${xa} ${yb}C${n(xa + (xp - xa) * 0.55)} ${yb} ${n(xp - (xp - xa) * 0.45)} ${n(yb - h)} ${n(xp)} ${n(yb - h)}C${n(xp + (xb - xp) * 0.38)} ${n(yb - h)} ${n(xb - (xb - xp) * 0.5)} ${yb} ${xb} ${yb}`;
+  const top = Math.max(12, (sigma / d.smax) * d.Hmax);
+  const h = top * (1 - lam);
+  const env = hill(top);
+  const path = hill(h);
+  $("mixHeld").setAttribute("d", `${env}Z`);
+  $("mixHill").setAttribute("d", `${path}Z`);
+  $("mixPath").setAttribute("d", path);
+  const envEl = $("mixEnv");
+  envEl.setAttribute("d", env);
+  const fresh = r.fresh && sg.k !== "sweep" && sg.k !== "hold" && (sg.k !== "glide" || f > 0.5);
+  envEl.classList.toggle("steps", fresh);
+  envEl.style.setProperty("--gap", String(r.gap));
+
+  const u = 1 - kt;
+  const alt = u * u * (1 + 2 * kt);
+  const kx = u * u * u * xp + 3 * u * u * kt * (xp + (xb - xp) * 0.38) + 3 * u * kt * kt * (xb - (xb - xp) * 0.5) + kt * kt * kt * xb;
+  $("mixKnob").style.transform = `translate(${n(kx)}px,${n(yb - h * alt)}px)`;
+  set("--kop", kop);
+  set("--veil", clamp01(sigma * (1 - lam) * alt));
+  set("--lam", lam);
+
+  const sd = Math.round((1 - lam) * 100);
+  $("mixLam").textContent = lam.toFixed(2);
+  $("mixSd").textContent = `${sd}%`;
+  $("mixFe").textContent = `${100 - sd}%`;
+  const pins = $("mixPins").children;
+  for (let i = 0; i < pins.length; i++) {
+    pins[i].classList.toggle("on", sg.k !== "sweep" && sg.k !== "hold" && (i < sg.r || (i === sg.r && sg.k !== "glide")));
+  }
+
+  // The round's own draft underneath, its real result fading in over it as the playhead lands.
+  const b = later ? d.rounds[sg.r - 1].fin : r.fin;
+  if (r.draft !== mix.a) $("mixA").src = mix.a = r.draft;
+  if (b !== mix.b) $("mixB").src = mix.b = b;
+  set("--res", sg.k === "run" ? ease(clamp01((f - 0.55) / 0.4)) : sg.k === "rest" || sg.k === "back" ? 1 : later ? 1 - ease(clamp01(f / 0.5)) : 0);
+  // Only the round that was kept gets the tick.
+  const prev = later ? d.rounds[sg.r - 1] : null;
+  set("--ok", sg.k === "rest" && r.won ? clamp01(f / 0.15) : sg.k === "back" && r.won ? 1 : prev && prev.won ? 1 - clamp01(f / 0.2) : 0);
+  set("--fade", sg.k === "back" ? 1 - ease(f) : sg === d.segs[0] ? ease(clamp01(f / 0.6)) : 1);
+
+  if (mix.painted !== r.veil || mix.rev !== r.veil.rev) {
+    mix.painted = r.veil;
+    mix.rev = r.veil.rev;
+    const cv = $("mixVeil");
+    cv.width = r.veil.canvas.width;
+    cv.height = r.veil.canvas.height;
+    cv.getContext("2d").drawImage(r.veil.canvas, 0, 0);
+  }
+}
+
+function initMix() {
+  new ResizeObserver(() => buildMix()).observe($("mixPlot"));
+  if (!("IntersectionObserver" in window)) {
+    mix.visible = true;
+    return;
+  }
+  new IntersectionObserver((entries) => {
+    const was = mix.visible;
+    mix.visible = entries[entries.length - 1].isIntersecting;
+    if (!mix.visible || was) return;
+    mix.t0 = performance.now();
+    if (!REDUCED && mix.ready && !mix.raf) mix.raf = requestAnimationFrame(mixFrame);
+  }, { threshold: 0.2 }).observe($("mix"));
 }
 
 /* ---------- Full-screen picture ---------- */
@@ -1725,6 +1948,19 @@ async function switchCase(caseId) {
   if (!caseId || caseId === state.activeCase || state.busy) return;
   if (state.staticGallery && state.staticGallery[caseId]) {
     applyPayload({ live: false, busy: false, config: {}, active_case: caseId, cases: state.cases, tree: state.staticGallery[caseId] });
+    return;
+  }
+  if (STATIC_SITE) {
+    try {
+      const res = await fetch(`${STATIC_SITE}/cases/${encodeURIComponent(caseId)}/tree.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const tree = await res.json();
+      state.staticGallery = state.staticGallery || {};
+      state.staticGallery[caseId] = tree;
+      applyPayload({ live: false, busy: false, config: {}, active_case: caseId, cases: state.cases, tree });
+    } catch (e) {
+      showError(e.message);
+    }
     return;
   }
   try {
@@ -1838,6 +2074,7 @@ function bindUI() {
   initCurtain();
   setCurtain(50);
   initTeaser();
+  initMix();
 
   const treeEl = $("tree");
   treeEl.addEventListener("pointermove", (e) => {
@@ -2048,6 +2285,18 @@ document.addEventListener("DOMContentLoaded", () => {
       return { id, task: tr.task || "t2i", category: tr.category || "", prompt: tr.prompt || id, backbone: tr.backbone || "flux", n_branches: Object.keys(bs).length, thumb: sel ? sel.final_image || "" : "" };
     });
     applyPayload({ live: false, busy: false, config: {}, active_case: ids[0], cases, tree: state.staticGallery[ids[0]] });
+  } else if (STATIC_SITE) {
+    fetch(`${STATIC_SITE}/manifest.json`)
+      .then((r) => r.json())
+      .then(async (m) => {
+        const cases = Array.isArray(m.cases) ? m.cases : [];
+        const initId = m.active_case || (cases[0] && cases[0].id);
+        if (!initId) return;
+        const tree = await fetch(`${STATIC_SITE}/cases/${encodeURIComponent(initId)}/tree.json`).then((r) => r.json());
+        state.staticGallery = { [initId]: tree };
+        applyPayload({ live: false, busy: false, config: {}, active_case: initId, cases, tree });
+      })
+      .catch((e) => showError(e.message || "Failed to load showcase gallery."));
   } else if (window.__CAP_STATIC_TREE__) {
     applyPayload({ live: false, busy: false, config: {}, tree: window.__CAP_STATIC_TREE__ });
   } else {

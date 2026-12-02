@@ -50,9 +50,8 @@ img{display:block;max-width:100%}
 /* ---------- teaser: the whole idea in one take ---------- */
 .tz{padding-top:112px;text-align:center}
 .tz .lede{margin-top:18px}
-.tz:not([hidden])+.hero{padding-top:var(--sec)}
-.tz-seg{margin-top:32px}
-.tz-fig{position:relative;display:grid;gap:14px 40px;max-width:1040px;margin:36px auto 0;text-align:left}
+.tz:not([hidden])~.hero{padding-top:var(--sec)}
+.tz-fig{position:relative;display:grid;gap:14px 40px;max-width:1040px;margin:48px auto 0;text-align:left}
 .tz-agent{display:flex;flex-direction:column;gap:16px;min-width:0}
 .tz-prompt{margin:0;min-height:60px;padding:17px 26px;border-radius:30px;background:var(--fill);font:600 19px/1.37 var(--text);letter-spacing:-.012em}
 .tz-prompt.on::after,.tz-code.on pre::after{content:"";display:inline-block;width:2px;height:1.05em;margin-left:2px;vertical-align:text-bottom;background:var(--blue)}
@@ -90,6 +89,43 @@ img{display:block;max-width:100%}
   .tz-cap{margin-bottom:0}
 }
 
+/* ---------- one sampler: SDEdit and FlowEdit as the two ends of one dial ---------- */
+.mix{padding-top:var(--sec);text-align:center}
+.mix .lede{margin-top:18px}
+.mix-eq{margin:30px auto 0;font:400 21px/1.2 var(--display);letter-spacing:-.005em;white-space:nowrap}
+.mix-eq sub{font-size:.6em;line-height:0;vertical-align:-.32em;letter-spacing:0}
+.mix-eq b{display:inline-block;min-width:2.3em;font-weight:600;font-variant-numeric:tabular-nums;color:var(--blue)}
+.mix-fig{display:grid;gap:20px;max-width:1040px;margin:44px auto 0;text-align:left;opacity:var(--fade,1)}
+.mix-stage{position:relative;align-self:center;aspect-ratio:var(--ar,1);border-radius:28px;overflow:hidden;background:var(--band)}
+.mix-stage img,.mix-stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#mixB{opacity:var(--res,0)}
+#mixVeil{image-rendering:pixelated;opacity:var(--veil,0)}
+.mix-stage .bd{right:18px;bottom:18px;--bd:40px;--c:var(--blue);box-shadow:0 0 0 3px #fff;opacity:var(--ok,0);transform:scale(calc(.6 + .4*var(--ok,0)))}
+.mix-card{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:24px 22px 26px;border-radius:28px;background:var(--band)}
+.mix-plot{position:relative;height:190px}
+.mix-plot svg{position:absolute;left:0;top:0;display:block;overflow:visible}
+.mix-plot .knob{opacity:var(--kop,1);transition:none}
+.mix-ax{position:absolute;left:0;top:0;font:400 17px/1 var(--text);color:var(--ink2)}
+.mix-dial{position:relative;height:22px;margin:30px 12px 0}
+.mix-dial::before{content:"";position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:var(--hair)}
+.mix-dial b{position:absolute;top:5px;width:12px;height:12px;margin-left:-6px;box-sizing:border-box;border:2px solid var(--hair);border-radius:50%;background:#fff}
+.mix-dial b.on{border-color:var(--blue)}
+.mix-dial .knob{top:11px;left:calc(var(--lam,0)*100%);transition:none}
+.mix-ends{display:flex;justify-content:space-between;margin-top:14px}
+.mix-ends p{margin:0}
+.mix-ends p+p{text-align:right}
+.mix-ends b{display:block;font:600 32px/1.1 var(--display);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.mix-ends span{display:block;margin-top:2px;font:400 17px/1.35 var(--text);color:var(--ink2)}
+.mix-sd b{color:var(--blue)}
+.mix-fe b{color:var(--ink2)}
+@media (min-width:900px){
+  .mix-eq{font-size:28px}
+  .mix-fig{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+  .mix-fig[data-shape=tall]{grid-template-columns:minmax(0,.7fr) minmax(0,1fr)}
+  .mix-card{padding:36px 36px 38px}
+  .mix-plot{height:250px}
+}
+
 /* ---------- hero: the prompt is the headline ---------- */
 .hero{padding:92px var(--gut) 0;text-align:center}
 .eyebrow{font:600 21px/1.24 var(--display);letter-spacing:-.01em;margin:0 0 12px}
@@ -111,6 +147,7 @@ img{display:block;max-width:100%}
 .fseg.bb-seg{padding:3px}
 .fseg.bb-seg button{min-height:30px;padding:0 14px;font-size:13px}
 .cases{display:grid;grid-template-columns:1fr;gap:10px;max-width:var(--wide);margin:0 auto 44px}
+.case.brk{grid-column-start:1}
 @media (min-width:640px){.cases{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:960px){.cases{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .case{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:54px;padding:6px 14px 6px 6px;border:0;border-radius:27px;background:var(--band);font:600 14px/1.25 var(--text);letter-spacing:-.01em;color:var(--ink);text-align:left;transition:background-color .25s var(--ease),box-shadow .25s var(--ease)}

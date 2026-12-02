@@ -24,10 +24,6 @@
   <section class="tz wrap" id="teaser" hidden>
     <h1 class="hx">Code as Pixels</h1>
     <p class="lede">A vision-language model writes Python that repaints pixels. A frozen flow model renders them.</p>
-    <div class="fseg tz-seg" id="tzSeg" role="group" aria-label="Example" hidden>
-      <button type="button" data-tz="t2i" aria-pressed="true">Text to image</button>
-      <button type="button" data-tz="ti2i" aria-pressed="false">Image editing</button>
-    </div>
     <div class="tz-fig" id="tzFig">
       <div class="tz-agent">
         <p class="tz-prompt" id="tzPrompt"></p>
@@ -49,6 +45,25 @@
       </div>
       <p class="tz-cap tz-cm"><b id="tzModel">Flow model</b><span>frozen</span></p>
       <i class="tz-token" id="tzToken" aria-hidden="true"><img id="tzTokImg" alt=""><svg viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
+    </div>
+  </section>
+
+  <section class="mix wrap" id="mix" hidden>
+    <h2 class="hl-head">One sampler</h2>
+    <p class="lede">SDEdit and FlowEdit are the two ends of one dial. The model that writes the code sets it.</p>
+    <p class="mix-eq"><i>v</i> = <i>v</i><sub>tar</sub> − <b id="mixLam">0.00</b> (<i>v</i><sub>src</sub> − <i>v</i><sub>lin</sub>)</p>
+    <div class="mix-fig" id="mixFig">
+      <div class="mix-stage">
+        <img id="mixA" alt="">
+        <img id="mixB" alt="">
+        <canvas id="mixVeil" aria-hidden="true"></canvas>
+        <span class="bd ok" id="mixOk"></span>
+      </div>
+      <div class="mix-card">
+        <div class="mix-plot" id="mixPlot"><span class="mix-ax">Noise</span><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
+        <div class="mix-dial"><span id="mixPins"></span><i class="knob"></i></div>
+        <div class="mix-ends"><p class="mix-sd"><b id="mixSd">100%</b><span>SDEdit</span></p><p class="mix-fe"><b id="mixFe">0%</b><span>FlowEdit</span></p></div>
+      </div>
     </div>
   </section>
 
