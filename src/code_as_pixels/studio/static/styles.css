@@ -29,6 +29,9 @@ img{display:block;max-width:100%}
 .pill:hover{background:var(--band)}
 .pill.ink{background:var(--ink);border-color:var(--ink);color:#fff}
 .pill.ink:hover{background:#333336}
+.gh-stars{display:inline-flex;align-items:center;gap:3px;margin-left:3px;padding-left:7px;border-left:1px solid rgba(255,255,255,.24);font-variant-numeric:tabular-nums}
+.gh-stars svg{width:11px;height:11px;color:#ffd60a}
+.gh-stars b{font-weight:600}
 .pill.soon{border-color:var(--hair);background:var(--band);color:var(--ink2);cursor:default}
 .pill.soon:hover{background:var(--band)}
 .pill.soon em{font-style:normal;opacity:.78}
@@ -99,9 +102,20 @@ img{display:block;max-width:100%}
 /* ---------- one sampler: SDEdit and FlowEdit as the two ends of one dial ---------- */
 .mix{padding-top:var(--sec);text-align:center}
 .mix .lede{margin-top:18px}
-.mix-eq{margin:30px auto 0;font:400 21px/1.2 var(--display);letter-spacing:-.005em;white-space:nowrap}
-.mix-eq sub{font-size:.6em;line-height:0;vertical-align:-.32em;letter-spacing:0}
-.mix-eq b{display:inline-block;min-width:2.3em;font-weight:600;font-variant-numeric:tabular-nums;color:var(--blue)}
+.mix-algo{max-width:1040px;margin:36px auto 0;text-align:left}
+.mix-when{margin:0;padding:18px 0 10px;font:400 17px/1.35 var(--text);color:var(--ink2)}
+.mix-when sub,.mx sub{font-size:.62em;line-height:0;vertical-align:-.3em;letter-spacing:0}
+.mix-row{display:grid;gap:10px 40px;padding:16px 0;border-top:1px solid var(--hair)}
+.mix-row h3{margin:0;font:600 19px/1.3 var(--display);letter-spacing:.005em;text-wrap:balance}
+.mx{min-width:0;font:400 17px/1.5 var(--display);overflow-x:auto}
+.mx p{margin:0;white-space:nowrap}
+.mx p+p{margin-top:4px}
+.mx .mix-eq{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px .35em;margin-bottom:8px;font-size:1.15em}
+.mix-term{display:inline-grid;justify-items:start}
+.mix-term small{font:400 17px/1.35 var(--text);color:var(--ink2)}
+.mix-term.mix-sd small{color:var(--blue)}
+.mix-lam{display:block;margin-top:4px;font-weight:400}
+.mix-lam b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--blue)}
 .mix-fig{display:grid;gap:20px;max-width:1040px;margin:44px auto 0;text-align:left;opacity:var(--fade,1)}
 .mix-stage{position:relative;align-self:center;aspect-ratio:var(--ar,1);border-radius:28px;overflow:hidden;background:var(--band)}
 .mix-stage img,.mix-stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -126,7 +140,8 @@ img{display:block;max-width:100%}
 .mix-sd b{color:var(--blue)}
 .mix-fe b{color:var(--ink2)}
 @media (min-width:900px){
-  .mix-eq{font-size:28px}
+  .mix-row{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:baseline;padding:18px 0}
+  .mix-row h3,.mx{font-size:21px}
   .mix-fig{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
   .mix-fig[data-shape=tall]{grid-template-columns:minmax(0,.7fr) minmax(0,1fr)}
   .mix-card{padding:36px 36px 38px}

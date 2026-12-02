@@ -1644,7 +1644,7 @@ function initTeaser() {
 
 /* ---------- One sampler: SDEdit and FlowEdit as the two ends of one dial ---------- */
 
-// v = v_tar - lam * (v_src - v_lin). The dial sweeps lam from 0 (SDEdit) to 1 (FlowEdit), then stops at the
+// v = v_tar - lam * (v_src - v_lin) = (1 - lam) * v_tar + lam * (v_tar - v_src + v_lin). The dial sweeps lam from 0 (SDEdit) to 1 (FlowEdit), then stops at the
 // settings one gallery edit really ran with, round by round, and shows what each of them rendered.
 // Drawn like a row of the edit tree: the outline is the noise level of the start step, the path keeps 1 - lam of it.
 const MIX_MS = { hold: 700, sweep: 3400, glide: 800, run: 1500, rest: 1400, back: 600 };
@@ -1818,7 +1818,7 @@ function mixApply(sg, f) {
   set("--lam", lam);
 
   const sd = Math.round((1 - lam) * 100);
-  $("mixLam").textContent = lam.toFixed(2);
+  $("mixLam").textContent = ((100 - sd) / 100).toFixed(2);
   $("mixSd").textContent = `${sd}%`;
   $("mixFe").textContent = `${100 - sd}%`;
   const pins = $("mixPins").children;
@@ -2273,8 +2273,32 @@ function bindUI() {
   });
 }
 
+function loadGithubStars() {
+  const wrap = $("ghStars");
+  const val = $("ghStarVal");
+  if (!wrap || !val) return;
+  const show = (n) => {
+    if (typeof n !== "number" || !Number.isFinite(n)) return;
+    val.textContent = n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n);
+    wrap.hidden = false;
+  };
+  try {
+    const cached = JSON.parse(sessionStorage.getItem("cap_gh_stars") || "null");
+    if (cached && Date.now() - cached.t < 600000) return show(cached.n);
+  } catch (_) {}
+  fetch("https://api.github.com/repos/Hongyang-Du/code_as_pixels", { headers: { Accept: "application/vnd.github+json" } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (!d || typeof d.stargazers_count !== "number") return;
+      show(d.stargazers_count);
+      try { sessionStorage.setItem("cap_gh_stars", JSON.stringify({ n: d.stargazers_count, t: Date.now() })); } catch (_) {}
+    })
+    .catch(() => {});
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   bindUI();
+  loadGithubStars();
   if (window.__CAP_STATIC_GALLERY__) {
     state.staticGallery = window.__CAP_STATIC_GALLERY__;
     const ids = Object.keys(state.staticGallery);
