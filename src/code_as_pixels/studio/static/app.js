@@ -2345,15 +2345,7 @@ const BENCH = {
     },
   },
 };
-// The teaser's headline scores, as [task, table, column, label, unit]: ours beside the best other open model.
-const BENCH_TOP = [
-  ["Text to image", "t2i", 1, "GenEval 2", ""],
-  ["Text to image", "t2i", 6, "WISE", ""],
-  ["Image editing", "ti2i", 0, "RISEBench++", "%"],
-  ["Image editing", "ti2i", 7, "GEditBench v2 Elo", ""],
-];
-
-const bench = { built: false };
+const bench = { built: false, tips: new WeakMap() };
 
 const benchNum = (v, d) => v.toFixed(d).replace("-", "−");
 
@@ -2392,15 +2384,91 @@ function benchTable(key) {
   $(t.fig).innerHTML = `<table class="bt" style="--n:${t.cols.length}"><colgroup><col class="bt-name"></colgroup><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 
+// The teaser's two charts, drawn from the tables: the points each frozen text-to-image model gains from the code, and
+// the editors ranked by GEditBench v2 arena Elo, as bars from the arena average of 1000.
+const ELO_AXIS = { min: 780, max: 1120, zero: 1000, ticks: [800, 900, 1000, 1100] };
+const GAIN_MAX = 50;
+
 function benchTop() {
-  const groups = new Map();
-  for (const [task, key, c, label, unit] of BENCH_TOP) {
-    const t = BENCH[key];
-    const best = (kinds) => Math.max(...Object.keys(t.v).filter((id) => kinds.includes(BENCH_MODELS[id][1]) && t.v[id][c] !== null).map((id) => t.v[id][c]));
-    const tile = `<a class="tz-stat" href="#bench"><span class="tz-sn">${label}</span><b>${benchNum(best(["ours"]), 1)}${unit}</b><span class="tz-sv">Best other open model <i>${benchNum(best(["open", "tuned", "free"]), 1)}${unit}</i></span></a>`;
-    groups.set(task, (groups.get(task) || "") + tile);
+  const t = BENCH.t2i;
+  const pair = [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]];
+  const gain = (id, c) => Number((t.v[id][c] - t.v[BENCH_BASE[id]][c]).toFixed(t.cols[c][1]));
+  const order = t.cols.map((_, c) => c).sort((a, b) => gain("flux", b) - gain("flux", a));
+  const gains = order.map((c) => {
+    const [name, d] = t.cols[c];
+    const bars = pair.map(([id]) => {
+      const g = gain(id, c);
+      return `<span class="tc-bar k-${id}" tabindex="0" data-tip="${id}:${c}"><i style="--f:${Math.max(0, g) / GAIN_MAX}"></i><b>${g >= 0 ? "+" : ""}${benchNum(g, d)}</b></span>`;
+    }).join("");
+    return `<div class="tc-row"><span class="tc-name">${name}</span><span class="tc-bars">${bars}</span></div>`;
+  }).join("");
+
+  const e = BENCH.ti2i;
+  const ELO = e.cols.findIndex(([name]) => name === "Elo");
+  const span = ELO_AXIS.max - ELO_AXIS.min;
+  const x = (v) => ((v - ELO_AXIS.min) / span) * 100;
+  const ranked = Object.keys(e.v).filter((id) => e.v[id][ELO] !== null).sort((a, b) => e.v[b][ELO] - e.v[a][ELO]);
+  const elo = ranked.map((id) => {
+    const v = e.v[id][ELO];
+    const kind = BENCH_MODELS[id][1] === "ours" ? `k-${id}` : "k-rest";
+    return `<div class="tc-row ${kind}${v < ELO_AXIS.zero ? " neg" : ""}" tabindex="0" data-tip="elo:${id}"><span class="tc-name">${escapeHtml(BENCH_MODELS[id][0])}</span><span class="tc-track"><i style="--l:${x(Math.min(v, ELO_AXIS.zero))}%;--w:${Math.abs(x(v) - x(ELO_AXIS.zero))}%"></i></span><b>${benchNum(v, 1)}</b></div>`;
+  }).join("");
+  const axis = `<div class="tc-row tc-axis" aria-hidden="true"><span></span><span class="tc-track">${ELO_AXIS.ticks.map((k) => `<em style="left:${x(k)}%">${k}</em>`).join("")}</span><span></span></div>`;
+
+  const key = [["k-qwen", "Code as Pixels on Qwen-Image"], ["k-flux", "Code as Pixels on FLUX.1-dev"], ["k-rest", "Other open models"]];
+  const box = $("tzStats");
+  box.innerHTML = `<p class="tz-key">${key.map(([k, label]) => `<span class="${k}"><i></i>${label}</span>`).join("")}</p><div class="tz-charts">`
+    + `<div class="tc tc-g"><h2>Text to image</h2><p>Points gained over the frozen model alone</p>${gains}</div>`
+    + `<div class="tc tc-e" style="--z:${x(ELO_AXIS.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, ${ranked.length} open models</p>${elo}${axis}</div></div>`;
+
+  for (const el of box.querySelectorAll("[data-tip]")) {
+    const [what, arg] = el.dataset.tip.split(":");
+    if (what === "elo") {
+      const WIN = e.cols.length - 1;
+      bench.tips.set(el, [[`${benchNum(e.v[arg][WIN], 1)}%`, "of its matches won"]]);
+      el.setAttribute("aria-label", `${BENCH_MODELS[arg][0]}: Elo ${benchNum(e.v[arg][ELO], 1)}`);
+    } else {
+      const c = Number(arg);
+      const [name, d] = t.cols[c];
+      const base = BENCH_BASE[what];
+      const model = pair.find(([id]) => id === what)[1];
+      bench.tips.set(el, [[`${benchNum(t.v[base][c], d)} → ${benchNum(t.v[what][c], d)}`, `${name}, ${model} alone and with Code as Pixels`]]);
+      el.setAttribute("aria-label", `${name}, ${model}: ${benchNum(t.v[base][c], d)} alone, ${benchNum(t.v[what][c], d)} with Code as Pixels`);
+    }
   }
-  $("tzStats").innerHTML = [...groups].map(([task, tiles]) => `<div class="tz-sg"><p>${task}</p><div>${tiles}</div></div>`).join("");
+  if (REDUCED) box.classList.add("on");
+  else requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("on")));
+}
+
+function benchTip(el, x, y) {
+  const tip = $("benchTip");
+  const lines = el && bench.tips.get(el);
+  if (!lines) return tip.classList.remove("on");
+  tip.textContent = "";
+  for (const [v, label] of lines) {
+    const p = document.createElement("div");
+    const b = document.createElement("b");
+    b.textContent = v;
+    p.append(b, document.createTextNode(label));
+    tip.append(p);
+  }
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x + 14))}px`;
+  tip.style.top = `${Math.max(8, y - r.height - 12)}px`;
+  tip.classList.add("on");
+}
+
+function initBench() {
+  const box = $("tzStats");
+  box.addEventListener("pointermove", (e) => benchTip(e.target.closest("[data-tip]"), e.clientX, e.clientY));
+  box.addEventListener("pointerleave", () => benchTip(null));
+  box.addEventListener("focusin", (e) => {
+    const el = e.target.closest("[data-tip]");
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    benchTip(el, r.left + r.width / 2, r.top);
+  });
+  box.addEventListener("focusout", () => benchTip(null));
 }
 
 function buildBench() {
@@ -2623,6 +2691,7 @@ function bindUI() {
   initTeaser();
   initFlow();
   initMix();
+  initBench();
 
   const treeEl = $("tree");
   treeEl.addEventListener("pointermove", (e) => {
