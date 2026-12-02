@@ -14,7 +14,7 @@
   <div class="nav-links" id="navLinks">
     <a href="#how" hidden>Pipeline</a>
     <a href="#mix" hidden>Sampler</a>
-    <a href="#caps" hidden>Capabilities</a>
+    <a href="#caps" hidden>Capabilities</a><a href="#bench" hidden>Benchmarks</a>
     <a href="#examples">Examples</a>
   </div>
   <a class="pill ink" id="ghBtn" href="https://github.com/Hongyang-Du/code_as_pixels" target="_blank" rel="noopener">
@@ -96,6 +96,66 @@
   <section class="caps wrap" id="caps" hidden>
     <h2 class="hl-head">What the code changes</h2>
     <div class="cap-grid" id="capGrid"></div>
+  </section>
+
+  <section class="bench wrap" id="bench" hidden>
+    <h2 class="hl-head">Benchmarks</h2>
+    <div class="bench-cols">
+      <div class="bench-col">
+        <h3 class="bench-h">Text to image</h3>
+        <div class="fseg" id="benchT2iSeg" role="group" aria-label="Benchmark">
+          <button type="button" data-k="geneval2" aria-pressed="true">GenEval 2</button>
+          <button type="button" data-k="biz" aria-pressed="false">BizGenEval</button>
+          <button type="button" data-k="wise" aria-pressed="false">WISE</button>
+          <button type="button" data-k="cvtg" aria-pressed="false">CVTG-2K</button>
+          <button type="button" data-k="geneval" aria-pressed="false">GenEval</button>
+          <button type="button" data-k="oneig" aria-pressed="false">OneIG</button>
+          <button type="button" data-k="genai" aria-pressed="false">GenAI-Bench</button>
+          <button type="button" data-k="dpg" aria-pressed="false">DPG-Bench</button>
+        </div>
+        <div class="bench-fig go" id="benchT2i"></div>
+      </div>
+      <div class="bench-col">
+        <h3 class="bench-h">Image editing</h3>
+        <div class="fseg" id="benchTi2iSeg" role="group" aria-label="Benchmark">
+          <button type="button" data-k="rise" aria-pressed="true">RISEBench++</button>
+          <button type="button" data-k="elo" aria-pressed="false">GEditBench v2</button>
+          <button type="button" data-k="gedit" aria-pressed="false">GEdit-Bench</button>
+          <button type="button" data-k="imgedit" aria-pressed="false">ImgEdit</button>
+        </div>
+        <div class="bench-fig go" id="benchTi2i"></div>
+      </div>
+    </div>
+    <h2 class="hl-head bench-next">Ablations</h2>
+    <div class="bench-cols">
+      <div class="bench-col">
+        <h3 class="bench-h">Text to image</h3>
+        <div class="fseg lead" id="ablT2iSeg" role="group" aria-label="Score">
+          <button type="button" data-k="overall" aria-pressed="true">Overall</button>
+          <button type="button" data-k="single" aria-pressed="false">One object</button>
+          <button type="button" data-k="two" aria-pressed="false">Two objects</button>
+          <button type="button" data-k="counting" aria-pressed="false">Counting</button>
+          <button type="button" data-k="colors" aria-pressed="false">Colors</button>
+          <button type="button" data-k="position" aria-pressed="false">Position</button>
+          <button type="button" data-k="attr" aria-pressed="false">Color binding</button>
+        </div>
+        <div class="bench-fig go" id="ablT2i"></div>
+      </div>
+      <div class="bench-col">
+        <h3 class="bench-h">Image editing</h3>
+        <div class="fseg lead" id="ablTi2iSeg" role="group" aria-label="Score">
+          <button type="button" data-k="overall" aria-pressed="true">Overall</button>
+          <button type="button" data-k="sc" aria-pressed="false">Consistency</button>
+          <button type="button" data-k="pq" aria-pressed="false">Quality</button>
+          <button type="button" data-k="human" aria-pressed="false">Portrait</button>
+          <button type="button" data-k="style" aria-pressed="false">Style</button>
+          <button type="button" data-k="tone" aria-pressed="false">Tone</button>
+          <button type="button" data-k="motion" aria-pressed="false">Motion</button>
+        </div>
+        <div class="bench-fig go" id="ablTi2i"></div>
+      </div>
+    </div>
+    <div class="bench-tip" id="benchTip" role="status"></div>
   </section>
 
   <section class="hero" id="examples">
