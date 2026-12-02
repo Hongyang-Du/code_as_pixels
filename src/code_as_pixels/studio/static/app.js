@@ -1244,7 +1244,7 @@ const tz = { trees: {}, pending: {}, ar: {}, ex: {}, settled: false, task: "", k
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 // The edit that stands for image editing in the teaser, when the gallery has it.
-const TZ_FIRST = { ti2i: ["ti2i_05_bg_forest"] };
+const TZ_FIRST = { ti2i: ["ti2i_02_bear_to_glass"] };
 
 function teaserSnippet(code) {
   const lines = String(code || "").replace(/\t/g, "    ").split("\n");
@@ -1705,7 +1705,7 @@ function initTeaser() {
 // code's output is noised back up to an earlier step, and a second path forks off the first one there and runs to
 // the result. An edit of a photograph has no first pass: the photo is already on the line, and its draft is noised
 // up once. Arrows are what the agent does; the two curves without arrowheads are the model denoising.
-const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"], ti2i: ["ti2i_01_dog_to_robot"] };
+const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"], ti2i: ["ti2i_02_bear_to_glass"] };
 const flow = { figs: {}, raf: 0, t0: 0, visible: false };
 
 function flowExample(task) {
