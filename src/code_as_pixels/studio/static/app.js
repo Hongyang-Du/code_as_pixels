@@ -2384,16 +2384,16 @@ function benchTable(key) {
   $(t.fig).innerHTML = `<table class="bt" style="--n:${t.cols.length}"><colgroup><col class="bt-name"></colgroup><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 
-// The teaser's two charts, drawn from the tables: each benchmark's score for Qwen-Image alone and with the code, and the
-// leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
-const TOP = { model: "qwen", editors: 8, zero: 1000 };
+// The teaser's two charts, drawn from the tables: FLUX.1-dev alone and with the code on the benchmarks where the code adds
+// the most, and the leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
+const TOP = { model: "flux", benchmarks: 5, editors: 6, zero: 1000 };
 
 function benchTop() {
   const t = BENCH.t2i;
   const ours = TOP.model;
   const base = BENCH_BASE[ours];
   const alone = BENCH_MODELS[base][0];
-  const order = t.cols.map((_, c) => c).sort((a, b) => (t.v[ours][b] - t.v[base][b]) - (t.v[ours][a] - t.v[base][a]));
+  const order = t.cols.map((_, c) => c).sort((a, b) => (t.v[ours][b] - t.v[base][b]) - (t.v[ours][a] - t.v[base][a])).slice(0, TOP.benchmarks);
   const pairs = order.map((c) => {
     const [name, d] = t.cols[c];
     return `<div class="tc-row" tabindex="0" data-tip="t2i:${c}"><span class="tc-name">${name}</span><span class="tc-pair"><i class="k-rest" style="--f:${t.v[base][c] / 100}"></i><i class="k-ours" style="--f:${t.v[ours][c] / 100}"></i></span><span class="tc-val">${benchNum(t.v[base][c], d)}<em>→</em><b>${benchNum(t.v[ours][c], d)}</b></span></div>`;
@@ -2414,12 +2414,11 @@ function benchTop() {
     const k = kind === "ours" || kind === "code" ? kind : "rest";
     return `<div class="tc-row k-${k}${v < TOP.zero ? " neg" : ""}" tabindex="0" data-tip="elo:${id}"><span class="tc-name">${escapeHtml(short || name)}</span><span class="tc-track"><i style="--l:${x(Math.min(v, TOP.zero))}%;--w:${Math.abs(x(v) - x(TOP.zero))}%"></i></span><b>${benchNum(v, 1)}</b></div>`;
   }).join("");
-  const axis = `<div class="tc-row tc-axis" aria-hidden="true"><span></span><span class="tc-track"><em>${TOP.zero}</em></span><span></span></div>`;
 
   const box = $("tzStats");
   box.innerHTML = `<div class="tz-charts">`
-    + `<div class="tc tc-g"><h2>Text to image</h2><p><span class="k-rest"><i></i>${alone}</span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
-    + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, top ${shown.length} of ${all.length}</p>${elo}${axis}</div></div>`;
+    + `<div class="tc tc-g"><h2>Text to image<span>${order.length} largest gains of ${t.cols.length}</span></h2><p><span class="k-rest"><i></i>${alone}</span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
+    + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing<span>top ${shown.length} of ${all.length}</span></h2><p>GEditBench v2 arena Elo, from the average of ${TOP.zero}</p>${elo}</div></div>`;
 
   for (const el of box.querySelectorAll("[data-tip]")) {
     const [what, arg] = el.dataset.tip.split(":");
