@@ -1309,11 +1309,13 @@ function syncTeaser() {
     ex[state.tree.task === "ti2i" ? "ti2i" : "t2i"] = { id: null, tree: state.tree };
   }
   tz.ex = ex;
-  // The task switch in the bar turns the whole page, this section included.
-  tz.task = ex[state.task] ? state.task : ex.t2i ? "t2i" : ex.ti2i ? "ti2i" : "";
+  // Both tasks are on the page at once; the teaser takes turns between them.
+  if (!ex[tz.task]) tz.task = ex.t2i ? "t2i" : ex.ti2i ? "ti2i" : "";
   buildTeaser();
-  buildArch();
+  buildFlow("t2i");
+  buildFlow("ti2i");
   buildMix();
+  buildCaps();
 }
 
 // Width over height of an example's picture; 0 until a photograph has told us its size.
@@ -1330,7 +1332,6 @@ function tzAspect(ex) {
       if (!im.naturalHeight) return;
       tz.ar[key] = fit(im.naturalWidth / im.naturalHeight);
       tzShape();
-      archShape();
       buildMix();
     };
     im.src = tzUrl(ex, (root && root.final_image) || "", THUMB_W);
@@ -1342,7 +1343,9 @@ function tzShape() {
   const fig = $("tzFig");
   const cur = tz.ex[tz.task] ? tzAspect(tz.ex[tz.task]) : 0;
   fig.style.setProperty("--ar", String(cur || 1));
-  fig.style.setProperty("--arm", String(cur || 1));
+  // Room for the taller of the two, so the page below stays still when they take turns.
+  const all = ["t2i", "ti2i"].map((k) => (tz.ex[k] ? tzAspect(tz.ex[k]) : 0)).filter(Boolean);
+  fig.style.setProperty("--arm", String(all.length ? Math.min(...all) : cur || 1));
 }
 
 function buildTeaser() {
@@ -1483,6 +1486,12 @@ function tzFrame(now) {
   if (t >= total) {
     tz.t0 = now;
     t = 0;
+    const other = tz.task === "t2i" ? "ti2i" : "t2i";
+    if (tz.ex[other]) {
+      tz.task = other;
+      buildTeaser();
+      return;
+    }
   }
   let k = 0;
   while (t >= steps[k][1]) t -= steps[k++][1];
@@ -1644,235 +1653,294 @@ function initTeaser() {
   }, { threshold: 0.2 }).observe(sec);
 }
 
-/* ---------- One loop: who hands what to whom ---------- */
+/* ---------- The pipeline, drawn on the trajectory itself ---------- */
 
-// Three parts in three lanes, drawn with the teaser's example. Pictures go up to the language model, code comes
-// down through the sandbox, the frozen model renders, and the result goes back up to be checked.
-// CSS lays the cells out; the wires between them are measured from where the cells ended up.
-const ARCH_MS = { dwell: 650, run: 850, rest: 1800, back: 500 };
-const ARCH_LANES = ["vlm", "box", "flow"];
-const arch = { key: "", spec: null, els: [], total: 0, t0: 0, raf: 0, visible: false, ready: false };
+// Noise sits top left and clean pictures sit on the line at the right. The sampling path bends from one to the
+// other; at an anchor its tangent, followed all the way to the line, is the preview of that step. The model writes
+// code on one preview, the code's output is sent back to an earlier step, and the path is walked again from there.
+// An edit of a photograph has no first pass: the draft is noised up to the start step and denoised once.
+const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"] };
+const flow = { figs: {}, raf: 0 };
 
-function archSpec(ex, chain) {
+function flowExample(task) {
+  for (const id of FLOW_FIRST[task] || []) {
+    if (!state.cases.some((c) => c.id === id)) continue;
+    const tree = (state.staticGallery && state.staticGallery[id]) || tz.trees[id];
+    if (tree === undefined) tzFetch(id);
+    if (tree && tzPick(tree)) return { id, tree };
+    if (tree === undefined) return null;
+  }
+  return tz.ex[task] || null;
+}
+
+function flowSpec(ex, task) {
   const tree = ex.tree;
+  const chain = tzPick(tree);
   const root = chain[0];
   const b = chain[1];
-  const draft = tzUrl(ex, b.draft_view || b.draft || b.final_image || "", FRAME_W);
-  const fin = tzUrl(ex, b.final_image || "", FRAME_W);
-  const code = teaserSnippet(b.code).split("\n").slice(0, 4).join("\n");
-  const img = (src) => `<img src="${escapeHtml(src)}" alt="" loading="lazy">`;
-  const to = '<svg class="arch-to" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
-  const chips = (list, on = -1) => `<ul class="arch-chips">${list.filter(Boolean).map((c, i) => `<li${i === on ? ' class="on"' : ""}>${escapeHtml(c)}</li>`).join("")}</ul>`;
-  const write = (list) => `${chips(list)}<pre class="arch-code">${escapeHtml(code)}</pre>`;
-  const pictures = { tag: "Result", cls: "a-base" };
-  const written = [{ tag: "Code", cls: "a-ai" }, { tag: "Draft and mask", cls: "a-ai" }];
-
-  if (tree.task === "ti2i") {
-    const k = editKnobs(tree, b);
-    const src = tzUrl(ex, root.final_image || "", FRAME_W);
-    const rows = editOrder(tree).rows;
-    const next = rows[rows.indexOf(b) + 1];
-    const plan = String((next && next.code_plan) || "").toUpperCase();
-    const verdict = b.winner || b.ai_accepted ? 0 : plan.startsWith("TUNE") ? 1 : plan.startsWith("REVISE") ? 2 : plan.startsWith("CHAIN") ? 3 : -1;
-    const coded = k.mode === "code_only";
-    return {
-      loopTo: 0,
-      cells: [
-        {
-          lane: 0,
-          art: `<p class="arch-ask">${img(src)}<span>${escapeHtml(tree.prompt || "")}</span></p>${write(coded ? ["No diffusion steps"] : [`Start at step ${k.s}`, k.fresh ? "Fresh noise at every step" : `λ ${k.lam.toFixed(2)}`, k.cfg ? `Guidance ${k.cfg}` : ""])}`,
-          title: "Look, then write",
-          line: "From the photo and the instruction: Python for the edit, a prompt for each picture, and the sampler settings.",
-        },
-        { lane: 1, art: `<div class="arch-art">${img(src)}${to}${img(draft)}</div>`, title: "Run the code", line: "On the photo. The pixels that changed become the mask." },
-        {
-          lane: 2,
-          art: `<div class="arch-art one">${img(fin)}</div>`,
-          title: "Render",
-          line: coded ? "Skipped here: the code's own pixels are kept." : "One sampler starts from the noised draft, with the start step, λ and guidance chosen above.",
-        },
-        { lane: 0, art: chips(["Accept", "Retune the sampler", "Rewrite the code", "Code on the result"], verdict), title: "Check", line: "The source, the draft and the result, side by side." },
-      ],
-      wires: [...written, pictures],
-    };
-  }
-
   const T = tree.steps || 50;
-  const fr = (root.frames || []).filter((f) => f.preview || f.full_preview).sort((a, c) => Number(a.step) - Number(c.step));
-  const strip = [0, 1, 2, 3]
-    .map((i) => fr[Math.round((i * (fr.length - 1)) / 3)])
-    .filter((f, i, a) => f && a.indexOf(f) === i)
-    .map((f) => (Number(f.step) >= T ? tzUrl(ex, root.final_image || f.full_preview || f.preview, FRAME_W) : tzUrl(ex, f.preview || f.full_preview, FRAME_W)));
+  const spec = {
+    task,
+    ask: tree.prompt || "",
+    code: teaserSnippet(b.code).split("\n").slice(0, 9).join("\n"),
+    draft: tzUrl(ex, b.draft_view || b.draft || b.final_image || "", FRAME_W),
+    result: tzUrl(ex, b.final_image || "", FRAME_W),
+    noise: noiseUrl(tree.seed),
+    model: backboneLabel(tree.backbone),
+  };
+  if (task === "ti2i") {
+    const k = editKnobs(tree, b);
+    spec.source = tzUrl(ex, root.final_image || "", FRAME_W);
+    spec.sigma = k.mode === "code_only" ? 0 : Math.max(0.12, Math.min(0.9, k.sigma));
+    spec.back = k.mode === "code_only" ? "No diffusion steps" : `Noise the draft to step ${k.s}`;
+    spec.wrote = "Code written on the photo";
+    return spec;
+  }
+  const fr = (root.frames || []).filter((f) => (f.preview || f.full_preview) && Number(f.step) < T).sort((a, c) => Number(a.step) - Number(c.step));
   const es = Number(b.edit_step) || 0;
   const rs = Number(b.reentry_step ?? b.edit_step) || 0;
-  const at = fr.find((f) => Number(f.step) === es);
-  const seen = at ? tzUrl(ex, at.preview || at.full_preview, FRAME_W) : tzUrl(ex, root.final_image || "", FRAME_W);
-  const again = Object.values(tree.branches).some((c) => c.parent_branch === b.id && c.author !== "human");
-  return {
-    loopTo: 1,
-    cells: [
-      {
-        lane: 2,
-        art: `<p class="arch-ask"><span>${escapeHtml(tree.prompt || "")}</span></p><div class="arch-art">${strip.map(img).join("")}</div>`,
-        title: "Render once",
-        line: "The frozen model denoises the prompt and keeps a clean preview of a few steps.",
-      },
-      { lane: 0, art: write([`Edit step ${es}`, `Re-enter at step ${rs}`]), title: "Look, then write", line: "It compares the previews with the prompt, picks the steps, and writes the edit as Python." },
-      { lane: 1, art: `<div class="arch-art">${img(seen)}${to}${img(draft)}</div>`, title: "Run the code", line: `On the preview of step ${es}. The pixels that changed become the mask.` },
-      {
-        lane: 2,
-        art: `<div class="arch-art one">${img(fin)}</div>`,
-        title: "Render again",
-        line: `Inside the mask, the draft is noised back to step ${rs}. Outside it, the first pass is kept. The same model finishes.`,
-      },
-      { lane: 0, art: chips(["Accept", "Edit again"], b.ai_accepted ? 0 : again ? 1 : -1), title: "Check", line: "The new picture against the prompt." },
-    ],
-    wires: [{ tag: "Previews", cls: "a-base" }, ...written, pictures],
-  };
+  const near = (want, skip) => fr.filter((f) => !skip.includes(f)).sort((a, c) => Math.abs(a.step - want) - Math.abs(c.step - want))[0];
+  const mid = near(es, []);
+  const lo = mid && near(mid.step / 2, [mid]);
+  const hi = mid && near((Number(mid.step) + T) / 2, [mid, lo]);
+  const picks = [lo, mid, hi].filter(Boolean).sort((a, c) => a.step - c.step);
+  // Evenly spread along the path, so that the previews do not pile up; the numbers beside them are the real steps.
+  spec.anchors = picks.map((f, i) => ({ step: Number(f.step), t: (i + 1) / (picks.length + 1), src: tzUrl(ex, f.preview || f.full_preview, FRAME_W), picked: f === mid }));
+  const knots = [{ step: 0, t: 0 }, ...spec.anchors, { step: T, t: 1 }];
+  let i = 1;
+  while (i < knots.length - 1 && knots[i].step < rs) i++;
+  const a = knots[i - 1];
+  const c = knots[i];
+  spec.tBack = a.t + (c.t - a.t) * (c.step > a.step ? clamp01((rs - a.step) / (c.step - a.step)) : 0);
+  spec.first = tzUrl(ex, root.final_image || "", FRAME_W);
+  spec.back = `Rewind to step ${rs}`;
+  spec.wrote = mid ? `Code written on step ${mid.step}'s preview` : "Code written on the preview";
+  return spec;
 }
 
-function archShape() {
-  const ex = tz.ex[tz.task];
-  $("archFig").style.setProperty("--ar", String((ex && tzAspect(ex)) || 1));
-}
-
-function buildArch() {
-  const sec = $("arch");
-  const ex = tz.ex[tz.task];
-  const chain = ex ? tzPick(ex.tree) : null;
-  if (!chain) {
+function buildFlow(task) {
+  const sec = $(task);
+  const fig = $(task === "ti2i" ? "flowTi2i" : "flowT2i");
+  const ex = flowExample(task);
+  const st = flow.figs[task] || (flow.figs[task] = { key: "", total: 0, t0: 0, visible: false });
+  if (!ex || !tzPick(ex.tree)) {
     sec.hidden = true;
-    arch.key = "";
-    arch.spec = null;
+    st.key = "";
     return;
   }
   sec.hidden = false;
-  archShape();
-  const key = `${tz.task}|${ex.id || ""}|${ex.tree.updated_at || ""}|${chain[1].id}`;
-  if (key === arch.key) return;
-  arch.key = key;
-  const spec = archSpec(ex, chain);
-  arch.spec = spec;
-  const names = [["Vision-language model", "writes Python"], ["Sandbox", "runs it"], [backboneLabel(ex.tree.backbone), "frozen"]];
-  const grid = $("archGrid");
-  grid.style.setProperty("--n", String(spec.cells.length + 1));
-  grid.innerHTML =
-    names.map((nm, l) => `<div class="arch-lane" style="--l:${l + 1}"><b>${escapeHtml(nm[0])}</b><span>${nm[1]}</span></div>`).join("") +
-    spec.cells
-      .map((c, i) => `<div class="arch-cell" data-lane="${ARCH_LANES[c.lane]}" style="--t:${i + 1};--l:${c.lane + 1}"><span class="arch-who">${escapeHtml(names[c.lane][0])}</span>${c.art}<h3>${c.title}</h3><p class="arch-line">${escapeHtml(c.line)}</p></div>`)
-      .join("");
-  archWire();
-}
+  const W = Math.floor(fig.clientWidth);
+  const key = `${ex.id || ""}|${ex.tree.updated_at || ""}|${W}`;
+  if (W <= 0 || key === st.key) return;
+  st.key = key;
+  const s = flowSpec(ex, task);
+  $(task === "ti2i" ? "flowAskTi2i" : "flowAskT2i").innerHTML = (s.source ? `<img src="${escapeHtml(s.source)}" alt="">` : "") + `<span>${escapeHtml(s.ask)}</span>`;
 
-function archWire() {
-  const spec = arch.spec;
-  const fig = $("archFig");
-  const grid = $("archGrid");
-  const cells = Array.from(grid.querySelectorAll(".arch-cell"));
-  const o = fig.getBoundingClientRect();
-  if (!spec || !cells.length || o.width <= 0) return;
-  const box = (el) => {
-    const r = el.getBoundingClientRect();
-    return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top };
-  };
-  const laneEls = Array.from(grid.querySelectorAll(".arch-lane"));
-  const wide = getComputedStyle(laneEls[0]).display !== "none";
-  const lanes = laneEls.map(box);
-  const cb = cells.map(box);
+  const wide = W >= 1000;
   const n = (v) => Math.round(v * 10) / 10;
-  const head = (x, y, s) => `M${n(x - 6)} ${n(y - 7 * s)}L${n(x)} ${n(y)}L${n(x + 6)} ${n(y - 7 * s)}`;
-  const wires = spec.wires.map((w, i) => {
-    const a = cb[i];
-    const b = cb[i + 1];
-    let x = a.l + 31;
-    let y0 = a.b + 8;
-    let y1 = b.t - 10;
-    let ty = (y0 + y1) / 2;
-    if (wide) {
-      const la = lanes[spec.cells[i].lane];
-      const lb = lanes[spec.cells[i + 1].lane];
-      const down = lb.t > la.t;
-      x = (b.l + a.r) / 2;
-      y0 = down ? la.b + 8 : la.t - 8;
-      y1 = down ? lb.t - 10 : lb.b + 10;
-      ty = y0 + (down ? 20 : -20);
+  const nx = wide ? 56 : 34;
+  const ny = wide ? 64 : 60;
+  const lx = wide ? Math.round(W * 0.42) : W - 96;
+  const yf = wide ? 404 : 344;
+  const f1 = wide ? 478 : 414;
+  const th = wide ? 76 : 62;
+  const at = (t) => ({ x: nx + (lx - nx) * (1 - (1 - t) * (1 - t)), y: ny + (yf - ny) * t * t, land: ny + (yf - ny) * t });
+  const box = (x, y, w, h) => `left:${n(x)}px;top:${n(y)}px;width:${n(w)}px;height:${n(h)}px`;
+  const head = (x, y, dx, dy) => `M${n(x - 6 * dy - 7 * dx)} ${n(y - 6 * dx - 7 * dy)}L${n(x)} ${n(y)}L${n(x + 6 * dy - 7 * dx)} ${n(y + 6 * dx - 7 * dy)}`;
+
+  // Where the code and the two pictures go: beside the path on a wide page, under it on a narrow one.
+  const side = wide ? Math.max(150, Math.min(200, (W - lx - 146) * 0.36)) : (W - 34 - 16) / 2;
+  const code = wide ? { x: lx + 146, y: 96, w: W - lx - 146 - side - 44, h: side } : { x: 34, y: 470, w: W - 34, h: 168 };
+  const draft = wide ? { x: W - side, y: 96 } : { x: 34, y: 682 };
+  const res = wide ? { x: W - 150, y: 378, s: 150 } : { x: 34 + side + 16, y: 682, s: side };
+  const H = wide ? 540 : 682 + side + 40;
+
+  let svg = "";
+  let html = "";
+  const rail = (d) => (svg += `<path class="rail" d="${d}"/>`);
+  const lit = (d, cls, t0, dur) => (svg += `<path class="lit draw ${cls}" pathLength="1" d="${d}" style="--at:${t0};--dur:${dur}"/>`);
+  const pic = (src, x, y, w, t0, cls = "") => (html += `<img class="flow-pic ${cls}" src="${escapeHtml(src)}" alt="" style="${box(x, y, w, w)};--at:${t0}">`);
+  const note = (text, x, y, t0, cls = "") => (html += `<span class="flow-note ${cls}" style="left:${n(x)}px;top:${n(y)}px;--at:${t0}">${escapeHtml(text)}</span>`);
+
+  svg += `<path class="flow-zero" d="M${lx} ${ny - 26}V${f1 + 26}"/>`;
+  pic(s.noise, nx - 28, ny - 28, 56, 0);
+
+  let t = 0.3;
+  let seen = { x: lx + 14 + th, y: 0 };
+  let back = null;
+  if (task === "ti2i") {
+    const ys = wide ? 250 : 190;
+    const big = wide ? 96 : 62;
+    const line = `M${nx} ${ny}L${lx} ${ys}`;
+    rail(line);
+    lit(line, "a-base", t, 0.6);
+    pic(s.source, lx + 14, ys - big / 2, big, t);
+    note("Photo", lx + 14, ys + big / 2 + 8, t);
+    seen = { x: lx + 14 + big, y: ys };
+    const yd = ys + 34;
+    back = { x: lx - (lx - nx) * s.sigma, y: yd - (yd - ny) * s.sigma };
+    t += 0.7;
+  } else {
+    const path = `M${nx} ${ny}Q${lx} ${ny} ${lx} ${yf}`;
+    rail(path);
+    lit(path, "a-base", t, 1.6);
+    for (const a of s.anchors) {
+      const p = at(a.t);
+      const ta = n(t + 1.6 * a.t);
+      svg += `<path class="flow-ray" d="M${n(p.x)} ${n(p.y)}L${lx} ${n(p.land)}" style="--at:${ta}"/><circle class="dot a-base on" cx="${n(p.x)}" cy="${n(p.y)}" r="4"/>`;
+      pic(a.src, lx + 14, p.land - th / 2, th, ta, a.picked ? "picked" : "");
+      if (a.picked) seen.y = p.land;
     }
-    return { ...w, d: `M${n(x)} ${n(y0)}V${n(y1)}`, head: head(x, y1, y1 > y0 ? 1 : -1), tx: x + 16, ty, mid: false };
-  });
+    const tf = t + 1.6;
+    const small = wide ? 60 : 46;
+    pic(s.first, lx + 14, yf - small / 2, small, tf);
+    if (wide) note("First pass", lx + 14 + small + 10, yf - 11, tf);
+    if (wide) note("Previews along the tangent", lx + 14, ny + 4, t + 0.3);
+    const p = at(s.tBack);
+    back = { x: p.x, y: p.y };
+    t = tf + 0.4;
+  }
+
+  // Picked preview, code, the code's output.
+  const cy = code.y + code.h / 2;
+  let w1;
+  let w2;
   if (wide) {
-    // Back over the top, from the check to the next thing the language model writes.
-    const from = cb[cb.length - 1];
-    const to = cb[spec.loopTo];
-    const xa = (from.l + from.r) / 2;
-    const xb = (to.l + to.r) / 2;
-    const yl = lanes[0].t;
-    const yt = yl - 40;
-    wires.push({ tag: "Another round", cls: "a-ai", d: `M${n(xa)} ${n(yl - 8)}V${n(yt + 14)}Q${n(xa)} ${n(yt)} ${n(xa - 14)} ${n(yt)}H${n(xb + 14)}Q${n(xb)} ${n(yt)} ${n(xb)} ${n(yt + 14)}V${n(yl - 10)}`, head: head(xb, yl - 10, 1), tx: (xa + xb) / 2, ty: yt - 20, mid: true });
+    const x0 = seen.x + 6;
+    const xm = (x0 + code.x - 8) / 2;
+    const r = Math.min(14, Math.abs(cy - seen.y) / 2);
+    const sgn = cy > seen.y ? 1 : -1;
+    w1 = r < 2 ? `M${n(x0)} ${n(cy)}H${n(code.x - 8)}` : `M${n(x0)} ${n(seen.y)}H${n(xm - r)}Q${n(xm)} ${n(seen.y)} ${n(xm)} ${n(seen.y + r * sgn)}V${n(cy - r * sgn)}Q${n(xm)} ${n(cy)} ${n(xm + r)} ${n(cy)}H${n(code.x - 8)}`;
+    w1 += head(code.x - 8, cy, 1, 0);
+    w2 = `M${n(code.x + code.w + 6)} ${n(cy)}H${n(draft.x - 8)}${head(draft.x - 8, cy, 1, 0)}`;
+  } else {
+    w1 = `M${n(seen.x + 4)} ${n(seen.y)}Q${W - 8} ${n(seen.y)} ${W - 8} ${n(seen.y + 12)}V${code.y - 8}${head(W - 8, code.y - 8, 0, 1)}`;
+    const xd = draft.x + side / 2;
+    w2 = `M${n(xd)} ${code.y + code.h + 6}V${draft.y - 8}${head(xd, draft.y - 8, 0, 1)}`;
   }
-  const svg = $("archSvg");
-  svg.setAttribute("width", Math.round(o.width));
-  svg.setAttribute("height", Math.round(o.height));
-  svg.setAttribute("viewBox", `0 0 ${Math.round(o.width)} ${Math.round(o.height)}`);
-  svg.innerHTML =
-    wires.map((w) => `<path class="rail" d="${w.d}"/><path class="rail" d="${w.head}"/>`).join("") +
-    `<g id="archLit">${wires.map((w) => `<path class="lit ${w.cls}" data-w d="${w.d}"/><path class="lit ${w.cls}" d="${w.head}"/>`).join("")}</g>`;
-  $("archTags").innerHTML = wires.map((w) => `<span class="arch-tag${w.mid ? " mid" : ""}" style="left:${n(w.tx)}px;top:${n(w.ty)}px">${w.tag}</span>`).join("");
-  arch.els = Array.from(svg.querySelectorAll("[data-w]")).map((lit) => {
-    const len = lit.getTotalLength();
-    lit.style.strokeDasharray = String(len);
-    return { lit, head: lit.nextElementSibling, len };
-  });
-  arch.total = arch.els.length * (ARCH_MS.dwell + ARCH_MS.run) + ARCH_MS.rest + ARCH_MS.back;
-  arch.ready = true;
-  archApply(REDUCED || !arch.visible ? arch.total - ARCH_MS.back - 1 : 0);
-  if (!REDUCED && arch.visible && !arch.raf) {
-    arch.t0 = performance.now();
-    arch.raf = requestAnimationFrame(archFrame);
+  rail(w1);
+  lit(w1, "a-ai", t, 0.4);
+  html += `<pre class="flow-code" style="${box(code.x, code.y, code.w, code.h)};--at:${n(t + 0.4)}">${escapeHtml(s.code)}</pre>`;
+  if (wide) note(s.wrote, code.x, code.y + code.h + 10, n(t + 0.4));
+  t += 1.2;
+  rail(w2);
+  lit(w2, "a-ai", t, 0.3);
+  pic(s.draft, draft.x, draft.y, side, n(t + 0.3), "big");
+  note("The code's output", draft.x, draft.y + side + 10, n(t + 0.3));
+  t += 1;
+
+  // Back up into the noise, and down again.
+  let w3;
+  if (wide) {
+    const xd = draft.x + side / 2;
+    const yt = 34;
+    w3 = `M${n(xd)} ${draft.y - 8}V${yt + 14}Q${n(xd)} ${yt} ${n(xd - 14)} ${yt}H${n(back.x + 14)}Q${n(back.x)} ${yt} ${n(back.x)} ${yt + 14}V${n(back.y - 12)}${head(back.x, back.y - 12, 0, 1)}`;
+    note(s.back, (xd + back.x) / 2, yt - 30, t, "mid");
+  } else {
+    const yd = draft.y + side / 2;
+    w3 = `M${draft.x - 6} ${n(yd)}H24Q12 ${n(yd)} 12 ${n(yd - 12)}V${n(back.y + 12)}Q12 ${n(back.y)} 24 ${n(back.y)}H${n(back.x - 14)}${head(back.x - 14, back.y, 1, 0)}`;
+    note(s.back, 26, f1 - 12, t);
+  }
+  rail(w3);
+  lit(w3, "a-ai", t, 0.9);
+  t += 0.9;
+  const run = lx - 30 - back.x;
+  const again = `M${n(back.x)} ${n(back.y)}C${n(back.x + run * 0.45)} ${n(back.y + (f1 - back.y) * 0.3)} ${n(back.x + run * 0.5)} ${f1} ${lx - 30} ${f1}H${wide ? res.x - 12 : lx}`;
+  rail(again);
+  lit(again, "a-ai", t, 1.3);
+  svg += `<circle class="dot a-ai on" cx="${n(back.x)}" cy="${n(back.y)}" r="5"/>`;
+  if (wide) note(`${s.model} ${task === "ti2i" ? "denoises the draft" : "denoises again"}`, lx + 14, f1 - 34, t + 0.4);
+  t += 1.2;
+  pic(s.result, res.x, res.y, res.s, n(t), "big");
+  if (!wide) note(task === "ti2i" ? "Denoised" : "Denoised again", res.x, res.y + res.s + 10, n(t));
+
+  fig.style.height = `${Math.round(H)}px`;
+  fig.innerHTML = `<svg width="${W}" height="${Math.round(H)}" viewBox="0 0 ${W} ${Math.round(H)}" aria-hidden="true">${svg}</svg>${html}`;
+  st.total = t + 3.4;
+  st.t0 = performance.now();
+  fig.style.setProperty("--s", "99");
+  flowKick();
+}
+
+function flowKick() {
+  if (!REDUCED && !flow.raf && Object.values(flow.figs).some((st) => st.visible && st.key)) flow.raf = requestAnimationFrame(flowFrame);
+}
+
+function flowFrame(now) {
+  flow.raf = 0;
+  let live = false;
+  for (const task of ["t2i", "ti2i"]) {
+    const st = flow.figs[task];
+    if (!st || !st.visible || !st.key) continue;
+    live = true;
+    const s = ((now - st.t0) / 1000) % st.total;
+    const fig = $(task === "ti2i" ? "flowTi2i" : "flowT2i");
+    fig.style.setProperty("--s", s.toFixed(3));
+    fig.style.setProperty("--fade", String(Math.round(clamp01((st.total - s) / 0.5) * 100) / 100));
+  }
+  if (live) flow.raf = requestAnimationFrame(flowFrame);
+}
+
+function initFlow() {
+  for (const task of ["t2i", "ti2i"]) {
+    const fig = $(task === "ti2i" ? "flowTi2i" : "flowT2i");
+    new ResizeObserver(() => buildFlow(task)).observe(fig);
+    if (!("IntersectionObserver" in window)) continue;
+    new IntersectionObserver((entries) => {
+      const st = flow.figs[task] || (flow.figs[task] = { key: "", total: 0, t0: 0, visible: false });
+      const was = st.visible;
+      st.visible = entries[entries.length - 1].isIntersecting;
+      if (st.visible && !was) st.t0 = performance.now();
+      if (!st.visible) fig.style.setProperty("--s", "99");
+      flowKick();
+    }, { threshold: 0.35 }).observe(fig);
   }
 }
 
-function archFrame(now) {
-  arch.raf = 0;
-  if (!arch.ready || !arch.visible || $("arch").hidden) return;
-  archApply((now - arch.t0) % arch.total);
-  arch.raf = requestAnimationFrame(archFrame);
-}
+/* ---------- What the code changes: one before and after for each kind of edit ---------- */
 
-// t milliseconds into the loop: each wire waits at its cell, then runs to the next one.
-function archApply(t) {
-  const per = ARCH_MS.dwell + ARCH_MS.run;
-  const j = Math.floor(t / per);
-  const knob = $("archKnob");
-  let kop = 0;
-  arch.els.forEach((e, i) => {
-    const f = i < j ? 1 : i > j ? 0 : ease(clamp01((t - j * per - ARCH_MS.dwell) / ARCH_MS.run));
-    e.lit.style.strokeDashoffset = String(e.len * (1 - f));
-    e.lit.style.visibility = f > 0 ? "visible" : "hidden";
-    e.head.style.visibility = f >= 1 ? "visible" : "hidden";
-    if (i === j && f > 0 && f < 1) {
-      const p = e.lit.getPointAtLength(e.len * f);
-      knob.style.transform = `translate(${Math.round(p.x * 10) / 10}px,${Math.round(p.y * 10) / 10}px)`;
-      kop = Math.min(1, f * 8, (1 - f) * 8);
-    }
-  });
-  const over = t - arch.els.length * per - ARCH_MS.rest;
-  $("archLit").style.opacity = String(over > 0 ? 1 - ease(clamp01(over / ARCH_MS.back)) : 1);
-  knob.style.opacity = String(Math.round(kop * 100) / 100);
-}
+const CAP_T2I = [
+  ["case01_four_sheep_trumpet", "Count"],
+  ["case09_qwen_checkered_cups", "Layout"],
+  ["case02_five_sparkling_trumpets", "Wrong object"],
+  ["case04_cookie_bears_cars", "Color and shape"],
+];
+const CAP_TI2I = { "subject-replace": "Replace", "subject-remove": "Remove", "subject-add": "Add", text_change: "Text", material_alter: "Material", style_change: "Style", background_change: "Background", motion_change: "Pose" };
+const caps = { sig: "" };
 
-function initArch() {
-  new ResizeObserver(() => archWire()).observe($("archGrid"));
-  if (!("IntersectionObserver" in window)) {
-    arch.visible = true;
-    return;
+function buildCaps() {
+  const sec = $("caps");
+  const want = [];
+  for (const [id, name] of CAP_T2I) if (state.cases.some((c) => c.id === id)) want.push({ id, name });
+  const used = new Set();
+  for (const c of state.cases) {
+    if ((c.task || "t2i") !== "ti2i") continue;
+    const known = (state.staticGallery && state.staticGallery[c.id]) || tz.trees[c.id];
+    if (known === undefined) tzFetch(c.id);
+    const name = CAP_TI2I[c.category || (known && known.category)];
+    if (!name || used.has(name)) continue;
+    used.add(name);
+    want.push({ id: c.id, name });
   }
-  new IntersectionObserver((entries) => {
-    const was = arch.visible;
-    arch.visible = entries[entries.length - 1].isIntersecting;
-    if (!arch.visible || was) return;
-    arch.t0 = performance.now();
-    if (!REDUCED && arch.ready && !arch.raf) arch.raf = requestAnimationFrame(archFrame);
-  }, { threshold: 0.15 }).observe($("arch"));
+  const tiles = [];
+  for (const w of want) {
+    const tree = (state.staticGallery && state.staticGallery[w.id]) || tz.trees[w.id];
+    if (tree === undefined) tzFetch(w.id);
+    if (!tree) continue;
+    const ex = { id: w.id, tree };
+    const root = tree.branches[tree.root_branch];
+    const ti2i = tree.task === "ti2i";
+    const after = ti2i ? tree.branches[tree.selected_branch] || tzPick(tree)[1] : (tzPick(tree) || [])[1];
+    if (!root || !after || !root.final_image || !after.final_image) continue;
+    tiles.push({ ...w, prompt: tree.prompt || "", before: tzUrl(ex, root.final_image, FRAME_W), after: tzUrl(ex, after.final_image, FRAME_W), kind: ti2i ? "Image editing" : "Text to image" });
+  }
+  sec.hidden = tiles.length < 4;
+  const sig = tiles.map((x) => `${x.id}|${x.after}`).join(",");
+  if (sec.hidden || sig === caps.sig) return;
+  caps.sig = sig;
+  $("capGrid").innerHTML = tiles
+    .map((x) => `<button class="cap" type="button" data-case="${escapeHtml(x.id)}"><span class="cap-pair"><img src="${escapeHtml(x.before)}" alt="Before" loading="lazy"><img src="${escapeHtml(x.after)}" alt="After" loading="lazy"></span><b>${x.name}</b><span class="cap-ask">${escapeHtml(x.prompt)}</span></button>`)
+    .join("");
 }
 
 /* ---------- One sampler: SDEdit and FlowEdit as the two ends of one dial ---------- */
@@ -1892,7 +1960,6 @@ function mixRounds(tree) {
 
 // The edit whose rounds sit furthest apart on the dial.
 function mixPick() {
-  if (state.task !== "ti2i") return null;
   if (!state.cases.length) {
     const rounds = hasTree() && state.tree.task === "ti2i" ? mixRounds(state.tree) : [];
     return rounds.length ? { id: null, tree: state.tree, rounds } : null;
@@ -2307,7 +2374,7 @@ function bindUI() {
   initCurtain();
   setCurtain(50);
   initTeaser();
-  initArch();
+  initFlow();
   initMix();
 
   const treeEl = $("tree");
@@ -2374,6 +2441,13 @@ function bindUI() {
   $("cases").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-case]");
     if (btn) switchCase(btn.dataset.case);
+  });
+  $("capGrid").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-case]");
+    if (!btn || state.busy) return;
+    state.bbFilter = "all";
+    switchCase(btn.dataset.case);
+    $("viewer").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" });
   });
   if ($("taskSeg")) {
     $("taskSeg").addEventListener("click", (e) => {
