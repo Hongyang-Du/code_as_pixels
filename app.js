@@ -2417,8 +2417,8 @@ function benchTop() {
 
   const box = $("tzStats");
   box.innerHTML = `<div class="tz-charts">`
-    + `<div class="tc tc-g"><h2>Text to image<span>${order.length} largest gains of ${t.cols.length}</span></h2><p><span class="k-rest"><i></i>${alone}</span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
-    + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing<span>top ${shown.length} of ${all.length}</span></h2><p>GEditBench v2 arena Elo, from the average of ${TOP.zero}</p>${elo}</div></div>`;
+    + `<div class="tc tc-g"><h2>Text to image</h2><p><span class="k-rest"><i></i>${alone}</span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
+    + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, from the average of ${TOP.zero}</p>${elo}</div></div>`;
 
   for (const el of box.querySelectorAll("[data-tip]")) {
     const [what, arg] = el.dataset.tip.split(":");
