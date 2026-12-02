@@ -1312,6 +1312,7 @@ function syncTeaser() {
   // The task switch in the bar turns the whole page, this section included.
   tz.task = ex[state.task] ? state.task : ex.t2i ? "t2i" : ex.ti2i ? "ti2i" : "";
   buildTeaser();
+  buildArch();
   buildMix();
 }
 
@@ -1329,6 +1330,7 @@ function tzAspect(ex) {
       if (!im.naturalHeight) return;
       tz.ar[key] = fit(im.naturalWidth / im.naturalHeight);
       tzShape();
+      archShape();
       buildMix();
     };
     im.src = tzUrl(ex, (root && root.final_image) || "", THUMB_W);
@@ -1640,6 +1642,237 @@ function initTeaser() {
     tz.t0 = performance.now();
     if (!REDUCED && tz.ready && !tz.raf) tz.raf = requestAnimationFrame(tzFrame);
   }, { threshold: 0.2 }).observe(sec);
+}
+
+/* ---------- One loop: who hands what to whom ---------- */
+
+// Three parts in three lanes, drawn with the teaser's example. Pictures go up to the language model, code comes
+// down through the sandbox, the frozen model renders, and the result goes back up to be checked.
+// CSS lays the cells out; the wires between them are measured from where the cells ended up.
+const ARCH_MS = { dwell: 650, run: 850, rest: 1800, back: 500 };
+const ARCH_LANES = ["vlm", "box", "flow"];
+const arch = { key: "", spec: null, els: [], total: 0, t0: 0, raf: 0, visible: false, ready: false };
+
+function archSpec(ex, chain) {
+  const tree = ex.tree;
+  const root = chain[0];
+  const b = chain[1];
+  const draft = tzUrl(ex, b.draft_view || b.draft || b.final_image || "", FRAME_W);
+  const fin = tzUrl(ex, b.final_image || "", FRAME_W);
+  const code = teaserSnippet(b.code).split("\n").slice(0, 4).join("\n");
+  const img = (src) => `<img src="${escapeHtml(src)}" alt="" loading="lazy">`;
+  const to = '<svg class="arch-to" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+  const chips = (list, on = -1) => `<ul class="arch-chips">${list.filter(Boolean).map((c, i) => `<li${i === on ? ' class="on"' : ""}>${escapeHtml(c)}</li>`).join("")}</ul>`;
+  const write = (list) => `${chips(list)}<pre class="arch-code">${escapeHtml(code)}</pre>`;
+  const pictures = { tag: "Result", cls: "a-base" };
+  const written = [{ tag: "Code", cls: "a-ai" }, { tag: "Draft and mask", cls: "a-ai" }];
+
+  if (tree.task === "ti2i") {
+    const k = editKnobs(tree, b);
+    const src = tzUrl(ex, root.final_image || "", FRAME_W);
+    const rows = editOrder(tree).rows;
+    const next = rows[rows.indexOf(b) + 1];
+    const plan = String((next && next.code_plan) || "").toUpperCase();
+    const verdict = b.winner || b.ai_accepted ? 0 : plan.startsWith("TUNE") ? 1 : plan.startsWith("REVISE") ? 2 : plan.startsWith("CHAIN") ? 3 : -1;
+    const coded = k.mode === "code_only";
+    return {
+      loopTo: 0,
+      cells: [
+        {
+          lane: 0,
+          art: `<p class="arch-ask">${img(src)}<span>${escapeHtml(tree.prompt || "")}</span></p>${write(coded ? ["No diffusion steps"] : [`Start at step ${k.s}`, k.fresh ? "Fresh noise at every step" : `λ ${k.lam.toFixed(2)}`, k.cfg ? `Guidance ${k.cfg}` : ""])}`,
+          title: "Look, then write",
+          line: "From the photo and the instruction: Python for the edit, a prompt for each picture, and the sampler settings.",
+        },
+        { lane: 1, art: `<div class="arch-art">${img(src)}${to}${img(draft)}</div>`, title: "Run the code", line: "On the photo. The pixels that changed become the mask." },
+        {
+          lane: 2,
+          art: `<div class="arch-art one">${img(fin)}</div>`,
+          title: "Render",
+          line: coded ? "Skipped here: the code's own pixels are kept." : "One sampler starts from the noised draft, with the start step, λ and guidance chosen above.",
+        },
+        { lane: 0, art: chips(["Accept", "Retune the sampler", "Rewrite the code", "Code on the result"], verdict), title: "Check", line: "The source, the draft and the result, side by side." },
+      ],
+      wires: [...written, pictures],
+    };
+  }
+
+  const T = tree.steps || 50;
+  const fr = (root.frames || []).filter((f) => f.preview || f.full_preview).sort((a, c) => Number(a.step) - Number(c.step));
+  const strip = [0, 1, 2, 3]
+    .map((i) => fr[Math.round((i * (fr.length - 1)) / 3)])
+    .filter((f, i, a) => f && a.indexOf(f) === i)
+    .map((f) => (Number(f.step) >= T ? tzUrl(ex, root.final_image || f.full_preview || f.preview, FRAME_W) : tzUrl(ex, f.preview || f.full_preview, FRAME_W)));
+  const es = Number(b.edit_step) || 0;
+  const rs = Number(b.reentry_step ?? b.edit_step) || 0;
+  const at = fr.find((f) => Number(f.step) === es);
+  const seen = at ? tzUrl(ex, at.preview || at.full_preview, FRAME_W) : tzUrl(ex, root.final_image || "", FRAME_W);
+  const again = Object.values(tree.branches).some((c) => c.parent_branch === b.id && c.author !== "human");
+  return {
+    loopTo: 1,
+    cells: [
+      {
+        lane: 2,
+        art: `<p class="arch-ask"><span>${escapeHtml(tree.prompt || "")}</span></p><div class="arch-art">${strip.map(img).join("")}</div>`,
+        title: "Render once",
+        line: "The frozen model denoises the prompt and keeps a clean preview of a few steps.",
+      },
+      { lane: 0, art: write([`Edit step ${es}`, `Re-enter at step ${rs}`]), title: "Look, then write", line: "It compares the previews with the prompt, picks the steps, and writes the edit as Python." },
+      { lane: 1, art: `<div class="arch-art">${img(seen)}${to}${img(draft)}</div>`, title: "Run the code", line: `On the preview of step ${es}. The pixels that changed become the mask.` },
+      {
+        lane: 2,
+        art: `<div class="arch-art one">${img(fin)}</div>`,
+        title: "Render again",
+        line: `Inside the mask, the draft is noised back to step ${rs}. Outside it, the first pass is kept. The same model finishes.`,
+      },
+      { lane: 0, art: chips(["Accept", "Edit again"], b.ai_accepted ? 0 : again ? 1 : -1), title: "Check", line: "The new picture against the prompt." },
+    ],
+    wires: [{ tag: "Previews", cls: "a-base" }, ...written, pictures],
+  };
+}
+
+function archShape() {
+  const ex = tz.ex[tz.task];
+  $("archFig").style.setProperty("--ar", String((ex && tzAspect(ex)) || 1));
+}
+
+function buildArch() {
+  const sec = $("arch");
+  const ex = tz.ex[tz.task];
+  const chain = ex ? tzPick(ex.tree) : null;
+  if (!chain) {
+    sec.hidden = true;
+    arch.key = "";
+    arch.spec = null;
+    return;
+  }
+  sec.hidden = false;
+  archShape();
+  const key = `${tz.task}|${ex.id || ""}|${ex.tree.updated_at || ""}|${chain[1].id}`;
+  if (key === arch.key) return;
+  arch.key = key;
+  const spec = archSpec(ex, chain);
+  arch.spec = spec;
+  const names = [["Vision-language model", "writes Python"], ["Sandbox", "runs it"], [backboneLabel(ex.tree.backbone), "frozen"]];
+  const grid = $("archGrid");
+  grid.style.setProperty("--n", String(spec.cells.length + 1));
+  grid.innerHTML =
+    names.map((nm, l) => `<div class="arch-lane" style="--l:${l + 1}"><b>${escapeHtml(nm[0])}</b><span>${nm[1]}</span></div>`).join("") +
+    spec.cells
+      .map((c, i) => `<div class="arch-cell" data-lane="${ARCH_LANES[c.lane]}" style="--t:${i + 1};--l:${c.lane + 1}"><span class="arch-who">${escapeHtml(names[c.lane][0])}</span>${c.art}<h3>${c.title}</h3><p class="arch-line">${escapeHtml(c.line)}</p></div>`)
+      .join("");
+  archWire();
+}
+
+function archWire() {
+  const spec = arch.spec;
+  const fig = $("archFig");
+  const grid = $("archGrid");
+  const cells = Array.from(grid.querySelectorAll(".arch-cell"));
+  const o = fig.getBoundingClientRect();
+  if (!spec || !cells.length || o.width <= 0) return;
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top };
+  };
+  const laneEls = Array.from(grid.querySelectorAll(".arch-lane"));
+  const wide = getComputedStyle(laneEls[0]).display !== "none";
+  const lanes = laneEls.map(box);
+  const cb = cells.map(box);
+  const n = (v) => Math.round(v * 10) / 10;
+  const head = (x, y, s) => `M${n(x - 6)} ${n(y - 7 * s)}L${n(x)} ${n(y)}L${n(x + 6)} ${n(y - 7 * s)}`;
+  const wires = spec.wires.map((w, i) => {
+    const a = cb[i];
+    const b = cb[i + 1];
+    let x = a.l + 31;
+    let y0 = a.b + 8;
+    let y1 = b.t - 10;
+    let ty = (y0 + y1) / 2;
+    if (wide) {
+      const la = lanes[spec.cells[i].lane];
+      const lb = lanes[spec.cells[i + 1].lane];
+      const down = lb.t > la.t;
+      x = (b.l + a.r) / 2;
+      y0 = down ? la.b + 8 : la.t - 8;
+      y1 = down ? lb.t - 10 : lb.b + 10;
+      ty = y0 + (down ? 20 : -20);
+    }
+    return { ...w, d: `M${n(x)} ${n(y0)}V${n(y1)}`, head: head(x, y1, y1 > y0 ? 1 : -1), tx: x + 16, ty, mid: false };
+  });
+  if (wide) {
+    // Back over the top, from the check to the next thing the language model writes.
+    const from = cb[cb.length - 1];
+    const to = cb[spec.loopTo];
+    const xa = (from.l + from.r) / 2;
+    const xb = (to.l + to.r) / 2;
+    const yl = lanes[0].t;
+    const yt = yl - 40;
+    wires.push({ tag: "Another round", cls: "a-ai", d: `M${n(xa)} ${n(yl - 8)}V${n(yt + 14)}Q${n(xa)} ${n(yt)} ${n(xa - 14)} ${n(yt)}H${n(xb + 14)}Q${n(xb)} ${n(yt)} ${n(xb)} ${n(yt + 14)}V${n(yl - 10)}`, head: head(xb, yl - 10, 1), tx: (xa + xb) / 2, ty: yt - 20, mid: true });
+  }
+  const svg = $("archSvg");
+  svg.setAttribute("width", Math.round(o.width));
+  svg.setAttribute("height", Math.round(o.height));
+  svg.setAttribute("viewBox", `0 0 ${Math.round(o.width)} ${Math.round(o.height)}`);
+  svg.innerHTML =
+    wires.map((w) => `<path class="rail" d="${w.d}"/><path class="rail" d="${w.head}"/>`).join("") +
+    `<g id="archLit">${wires.map((w) => `<path class="lit ${w.cls}" data-w d="${w.d}"/><path class="lit ${w.cls}" d="${w.head}"/>`).join("")}</g>`;
+  $("archTags").innerHTML = wires.map((w) => `<span class="arch-tag${w.mid ? " mid" : ""}" style="left:${n(w.tx)}px;top:${n(w.ty)}px">${w.tag}</span>`).join("");
+  arch.els = Array.from(svg.querySelectorAll("[data-w]")).map((lit) => {
+    const len = lit.getTotalLength();
+    lit.style.strokeDasharray = String(len);
+    return { lit, head: lit.nextElementSibling, len };
+  });
+  arch.total = arch.els.length * (ARCH_MS.dwell + ARCH_MS.run) + ARCH_MS.rest + ARCH_MS.back;
+  arch.ready = true;
+  archApply(REDUCED || !arch.visible ? arch.total - ARCH_MS.back - 1 : 0);
+  if (!REDUCED && arch.visible && !arch.raf) {
+    arch.t0 = performance.now();
+    arch.raf = requestAnimationFrame(archFrame);
+  }
+}
+
+function archFrame(now) {
+  arch.raf = 0;
+  if (!arch.ready || !arch.visible || $("arch").hidden) return;
+  archApply((now - arch.t0) % arch.total);
+  arch.raf = requestAnimationFrame(archFrame);
+}
+
+// t milliseconds into the loop: each wire waits at its cell, then runs to the next one.
+function archApply(t) {
+  const per = ARCH_MS.dwell + ARCH_MS.run;
+  const j = Math.floor(t / per);
+  const knob = $("archKnob");
+  let kop = 0;
+  arch.els.forEach((e, i) => {
+    const f = i < j ? 1 : i > j ? 0 : ease(clamp01((t - j * per - ARCH_MS.dwell) / ARCH_MS.run));
+    e.lit.style.strokeDashoffset = String(e.len * (1 - f));
+    e.lit.style.visibility = f > 0 ? "visible" : "hidden";
+    e.head.style.visibility = f >= 1 ? "visible" : "hidden";
+    if (i === j && f > 0 && f < 1) {
+      const p = e.lit.getPointAtLength(e.len * f);
+      knob.style.transform = `translate(${Math.round(p.x * 10) / 10}px,${Math.round(p.y * 10) / 10}px)`;
+      kop = Math.min(1, f * 8, (1 - f) * 8);
+    }
+  });
+  const over = t - arch.els.length * per - ARCH_MS.rest;
+  $("archLit").style.opacity = String(over > 0 ? 1 - ease(clamp01(over / ARCH_MS.back)) : 1);
+  knob.style.opacity = String(Math.round(kop * 100) / 100);
+}
+
+function initArch() {
+  new ResizeObserver(() => archWire()).observe($("archGrid"));
+  if (!("IntersectionObserver" in window)) {
+    arch.visible = true;
+    return;
+  }
+  new IntersectionObserver((entries) => {
+    const was = arch.visible;
+    arch.visible = entries[entries.length - 1].isIntersecting;
+    if (!arch.visible || was) return;
+    arch.t0 = performance.now();
+    if (!REDUCED && arch.ready && !arch.raf) arch.raf = requestAnimationFrame(archFrame);
+  }, { threshold: 0.15 }).observe($("arch"));
 }
 
 /* ---------- One sampler: SDEdit and FlowEdit as the two ends of one dial ---------- */
@@ -2074,6 +2307,7 @@ function bindUI() {
   initCurtain();
   setCurtain(50);
   initTeaser();
+  initArch();
   initMix();
 
   const treeEl = $("tree");
