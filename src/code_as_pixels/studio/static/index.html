@@ -37,13 +37,13 @@
     <p class="tz-by"><a href="https://hongyang-du.github.io/" target="_blank" rel="noopener">Hongyang Du</a><sup>1,2*</sup>, <a href="https://yunfeixie233.github.io/" target="_blank" rel="noopener">Yunfei Xie</a><sup>3*</sup>, <a href="https://zhaoshitian.github.io/" target="_blank" rel="noopener">Shitian Zhao</a><sup>3</sup>, <a href="https://vitorguizilini.github.io/" target="_blank" rel="noopener">Vitor Guizilini</a><sup>4</sup>, <a href="https://weichen582.github.io/" target="_blank" rel="noopener">Chen Wei</a><sup>3†</sup>, <a href="https://jay-ye.github.io/" target="_blank" rel="noopener">Junjie Ye</a><sup>1†</sup>, <a href="https://yuewang.xyz/" target="_blank" rel="noopener">Yue Wang</a><sup>1†</sup></p>
     <p class="tz-eq"><span><sup>1</sup>USC Physical Superintelligence Lab</span><span><sup>2</sup>Brown University</span><span><sup>3</sup>Rice University</span><span><sup>4</sup>Toyota Research Institute</span></p>
     <p class="tz-eq"><span><sup>*</sup>Equal contribution</span><span><sup>†</sup>Equal advising</span></p>
-    <p class="lede">A vision-language model writes Python that repaints pixels. A frozen flow model renders them.</p>
+    <p class="lede">A coding agent writes Python that repaints pixels. A frozen flow model renders them.</p>
     <div class="tz-fig" id="tzFig">
       <div class="tz-agent">
         <p class="tz-prompt" id="tzPrompt"></p>
         <div class="tz-code idle" id="tzCodeBox"><div class="tz-ghost" id="tzGhost" aria-hidden="true"></div><pre id="tzCode"></pre></div>
       </div>
-      <p class="tz-cap tz-ca"><b id="tzWho">Vision-language model</b><span>writes Python</span></p>
+      <p class="tz-cap tz-ca"><b id="tzWho">Coding agent</b><span>writes Python</span></p>
       <div class="tz-model">
         <div class="tz-box">
         <div class="tz-rail" id="tzRail"><svg id="tzSvg" aria-hidden="true"></svg><i class="knob" id="tzKnob"></i></div>
@@ -84,6 +84,7 @@
       <span class="mix-term mix-fe"><span><i>λ</i> (<i>v</i><sub>tar</sub> − <i>v</i><sub>src</sub> + <i>v</i><sub>lin</sub>)</span><small><b id="mixFe">0%</b> FlowEdit</small></span>
     </p>
     <p class="mix-where"><span><i>v</i><sub>tar</sub> = <i>v</i><sub>θ</sub>(<i>x</i>, target prompt)</span><span><i>v</i><sub>src</sub> = <i>v</i><sub>θ</sub>(<i>x</i><sub>src</sub>, source prompt)</span><span><i>v</i><sub>lin</sub> = <i>ε</i> − <i>z</i><sub>src</sub></span></p>
+    <p class="lede">The larger <i>λ</i>, the closer the result stays to the photo, and the less room the edit has to change it.</p>
     <div class="mix-fig" id="mixFig">
       <div class="mix-ends"><span>Redraws the draft</span><span>Keeps the photo</span></div>
       <div class="mix-dial" id="mixDial"><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
