@@ -1388,6 +1388,7 @@ function syncTeaser() {
   buildFlow("ti2i");
   buildMix();
   buildCaps();
+  buildBench();
   for (const a of $("navLinks").children) {
     const sec = $(a.getAttribute("href").slice(1));
     a.hidden = !sec || sec.hidden;
@@ -2239,6 +2240,203 @@ function initMix() {
 
 const lb = { items: [], idx: 0 };
 
+/* ---------- Benchmarks: the paper's two main tables, drawn ---------- */
+
+// Benchmarks: every model the paper compares, one benchmark at a time. Kinds: ours, code (ours without diffusion),
+// open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev),
+// closed (closed models and agent systems, as their own papers report them; drawn apart and not ranked).
+// Entries are [row label, kind, full name when the label is shortened].
+const BENCH_MODELS = {
+  qwen: ["Code as Pixels, Qwen-Image", "ours"],
+  flux: ["Code as Pixels, FLUX.1-dev", "ours"],
+  code: ["Code edit only, no diffusion", "code"],
+  qwen0: ["Qwen-Image", "open"],
+  flux0: ["FLUX.1-dev", "open"],
+  flux2: ["FLUX.2 Dev", "open"],
+  qie: ["Qwen-Image-Edit", "tuned"],
+  step1x: ["Step1X-Edit v1.1", "tuned"],
+  omnigen2: ["OmniGen2", "tuned"],
+  kontext: ["FLUX.1 Kontext [dev]", "tuned"],
+  flowedit: ["FlowEdit", "free"],
+  ode: ["ODE Inversion", "free"],
+  sdedit: ["SDEdit", "free"],
+  rfinv: ["RF-Inversion", "free"],
+  nano: ["Nano-Banana-Pro", "closed"],
+  gpt: ["GPT-Image-2", "closed"],
+  nemo: ["Nemotron VisualCreation", "closed", "Nemotron-Labs-VisualCreation with GPT-6"],
+  sd35: ["SD3.5-Medium alone", "open"],
+  fresh: ["Code edit, fresh noise", "code"],
+  sde: ["Code edit, fresh noise + SDE", "code", "Code edit, fresh noise, then three stochastic steps"],
+  reuse: ["Code edit, reused noise", "ours"],
+  r1: ["Closed loop, round 1 only", "code"],
+  pass: ["One diffusion pass, no loop", "code", "One masked diffusion pass from step 18 of 28, no loop"],
+  full: ["Code as Pixels, three rounds", "ours"],
+};
+// The frozen model each of ours runs on, when it is scored on the same benchmark.
+const BENCH_BASE = { qwen: "qwen0", flux: "flux0" };
+const BENCH_KEY = { ours: ["var(--blue)", "Code as Pixels, no training"], open: ["var(--bar-tuned)", "Open models"], tuned: ["var(--bar-tuned)", "Fine-tuned editors"], free: ["var(--bar-mute)", "Training-free samplers"] };
+const BENCH = {
+  t2i: {
+    fig: "benchT2i", key: ["ours", "open"], sub: "Closed models and agents, as reported",
+    sets: {
+      geneval2: { cap: "Soft-TIFA geometric mean", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { gpt: 81, qwen: 77.98, flux: 68.05, nemo: 65.43, nano: 59, qwen0: 41.18, flux0: 22.72 } },
+      biz: { cap: "Hard-subset score", d: 1, min: 0, max: 100, ticks: [0, 50, 100], v: { nemo: 86, gpt: 83.2, nano: 76.7, flux: 43.7, qwen: 34.9, flux2: 4.9, qwen0: 2.6, flux0: 0.2 } },
+      wise: { cap: "WISE Verified correctness, %", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { nemo: 91.5, nano: 87.6, gpt: 82.6, qwen: 74.9, flux: 74.5, flux2: 56.5, qwen0: 54.7, flux0: 44.9 } },
+      cvtg: { cap: "English word accuracy, %", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { nemo: 92.53, gpt: 90.03, flux2: 89.26, qwen: 86.77, qwen0: 83.32, flux: 78.82, nano: 77.9, flux0: 50.9 } },
+      geneval: { cap: "Overall accuracy, %", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { nemo: 92.86, gpt: 89, qwen: 88.79, flux2: 87, qwen0: 86.92, flux: 80.87, nano: 78.06, flux0: 67.79 } },
+      oneig: { cap: "Mean of five English dimensions", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { nano: 58.3, qwen: 56.35, flux: 54.91, nemo: 54.63, qwen0: 53.74, flux2: 53.14, gpt: 51.6, flux0: 44.68 } },
+      genai: { cap: "VQAScore over all prompts", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { gpt: 88.83, qwen: 85.51, flux: 82.3, qwen0: 80.46, flux0: 74.34 } },
+      dpg: { cap: "Dense prompt graph score", d: 2, min: 0, max: 100, ticks: [0, 50, 100], v: { qwen0: 88.99, qwen: 88.86, flux2: 87.57, nano: 87.16, gpt: 85.98, flux: 84.56, flux0: 83.81 } },
+    },
+  },
+  ti2i: {
+    fig: "benchTi2i", key: ["ours", "tuned", "free"], sub: "Closed models, as reported",
+    sets: {
+      rise: { cap: "Accuracy, %, on 1,000 samples", d: 1, min: 0, max: 60, ticks: [0, 20, 40, 60], v: { nano: 54.6, gpt: 47.8, qwen: 36.7, flux: 34.7, code: 31.6, qie: 11.7, flowedit: 10.3, kontext: 10.1, ode: 8.8, sdedit: 8.1, step1x: 7.5, rfinv: 7.3, omnigen2: 4.4 } },
+      elo: {
+        cap: "Arena Elo among 10 models, on 1,200 samples", d: 1, min: 780, max: 1120, zero: 1000, ticks: [800, 900, 1000, 1100],
+        v: { qwen: 1109.5, flux: 1105.7, qie: 1093.3, code: 1072.6, step1x: 1040.7, omnigen2: 1010.6, flowedit: 948.3, sdedit: 932.3, rfinv: 873.9, ode: 813 },
+        more: { qwen: 65.7, flux: 65.2, qie: 63.4, code: 60.5, step1x: 55.8, omnigen2: 51.4, flowedit: 42.2, sdedit: 39.9, rfinv: 31.8, ode: 24.2 },
+      },
+      gedit: { cap: "Overall score, 0 to 10, on 606 samples", d: 3, min: 0, max: 10, ticks: [0, 5, 10], v: { gpt: 8.657, nano: 8.253, qie: 7.1, qwen: 6.885, step1x: 6.706, flux: 6.611, code: 6.056, omnigen2: 5.804, kontext: 5.75, ode: 5.64, flowedit: 5.304, rfinv: 5.1, sdedit: 3.105 } },
+      imgedit: { cap: "Macro score, 1 to 5, on 737 samples", d: 3, min: 1, max: 5, ticks: [1, 3, 5], v: { gpt: 4.665, nano: 4.455, qie: 3.883, qwen: 3.8, flux: 3.769, kontext: 3.719, step1x: 3.647, ode: 3.433, omnigen2: 3.401, flowedit: 3.384, rfinv: 3.271, code: 3.243, sdedit: 2.938 } },
+    },
+  },
+  // Ablations keep the paper's row order instead of ranking: each row is one variant of the same run.
+  ablT2i: {
+    fig: "ablT2i", key: [], ref: "sd35", order: ["sd35", "fresh", "sde", "reuse"],
+    def: { cap: "GenEval accuracy, %, with SD3.5-Medium, on 2,212 images", d: 1, min: 0, max: 100, ticks: [0, 50, 100] },
+    sets: {
+      overall: { v: { sd35: 68.7, fresh: 80.2, sde: 79.7, reuse: 80.3 } },
+      single: { v: { sd35: 99.4, fresh: 99.4, sde: 99.4, reuse: 99.4 } },
+      two: { v: { sd35: 85.4, fresh: 89.1, sde: 88.9, reuse: 88.6 } },
+      counting: { v: { sd35: 60, fresh: 78.7, sde: 77.8, reuse: 79.7 } },
+      colors: { v: { sd35: 81.6, fresh: 85.9, sde: 85.1, reuse: 87.2 } },
+      position: { v: { sd35: 26.3, fresh: 63, sde: 61.3, reuse: 63.5 } },
+      attr: { v: { sd35: 59.5, fresh: 65, sde: 65.5, reuse: 63.5 } },
+    },
+  },
+  ablTi2i: {
+    fig: "ablTi2i", key: [], ref: "code", order: ["code", "r1", "pass", "full"],
+    def: { cap: "GEdit-Bench score, 0 to 10, with FLUX.1-dev, on 606 samples", d: 3, min: 0, max: 10, ticks: [0, 5, 10] },
+    sets: {
+      overall: { v: { code: 6.056, r1: 6.166, pass: 6.258, full: 6.611 } },
+      sc: { v: { code: 6.381, r1: 6.266, pass: 6.395, full: 6.861 } },
+      pq: { v: { code: 6.677, r1: 6.928, pass: 6.882, full: 6.859 } },
+      human: { v: { code: 3.313, r1: 4.496, pass: 4.586, full: 5.013 } },
+      style: { v: { code: 4.845, r1: 5.404, pass: 4.613, full: 5.714 } },
+      tone: { v: { code: 5.064, r1: 5.487, pass: 6.581, full: 6.517 } },
+      motion: { v: { code: 6.004, r1: 5.579, pass: 6.016, full: 6.535 } },
+    },
+  },
+};
+
+const bench = { built: false, t2i: "geneval2", ti2i: "rise", ablT2i: "overall", ablTi2i: "overall", tips: new WeakMap() };
+
+const benchNum = (v, d) => v.toFixed(d).replace("-", "−");
+
+function benchAxis(ticks, min, max) {
+  return `<div class="bl-row bl-axis" aria-hidden="true"><span></span><span class="bl-track">${ticks.map((t) => `<em style="left:${((t - min) / (max - min)) * 100}%">${t}</em>`).join("")}</span><span></span></div>`;
+}
+
+// One board: open models ranked (or kept in the board's own order), ours in blue; closed models stand apart, as their
+// own papers report them.
+function benchBoard(side) {
+  const board = BENCH[side];
+  const fig = $(board.fig);
+  const set = { ...board.def, ...board.sets[bench[side]] };
+  const span = set.max - set.min;
+  const zero = set.zero === undefined ? set.min : set.zero;
+  const z = ((zero - set.min) / span) * 100;
+  const ranked = board.order || Object.keys(set.v).sort((a, c) => set.v[c] - set.v[a]);
+  const row = (id) => {
+    const [name, kind] = BENCH_MODELS[id];
+    const v = set.v[id];
+    const a = ((Math.min(v, zero) - set.min) / span) * 100;
+    const w = (Math.abs(v - zero) / span) * 100;
+    const line = set.zero === undefined ? "" : `<i class="bl-zero" style="--x:${z}%"></i>`;
+    return `<div class="bl-row k-${kind}${v < zero ? " neg" : ""}" tabindex="0" data-id="${id}"><span class="bl-name">${escapeHtml(name)}</span><span class="bl-track">${line}<i class="bl-bar" style="--l:${a}%;--w:${w}%"></i></span><span class="bl-val"><b>${benchNum(v, set.d)}</b></span></div>`;
+  };
+  const open = ranked.filter((id) => BENCH_MODELS[id][1] !== "closed");
+  const closed = ranked.filter((id) => BENCH_MODELS[id][1] === "closed");
+  const key = board.key.map((k) => `<span><i style="--k:${BENCH_KEY[k][0]}"></i>${BENCH_KEY[k][1]}</span>`).join("");
+  fig.classList.remove("go");
+  fig.innerHTML = `<p class="bench-cap">${escapeHtml(set.cap)}</p>${key ? `<p class="bench-key">${key}</p>` : ""}<div class="bl">${open.map(row).join("")}${closed.length ? `<p class="bench-sub">${board.sub}</p>${closed.map(row).join("")}` : ""}${benchAxis(set.ticks, set.min, set.max)}</div>`;
+  for (const el of fig.querySelectorAll(".bl-row[data-id]")) {
+    const id = el.dataset.id;
+    const full = BENCH_MODELS[id][2] || BENCH_MODELS[id][0];
+    const tip = [[benchNum(set.v[id], set.d), full]];
+    const base = board.ref || BENCH_BASE[id];
+    if (base && base !== id && set.v[base] !== undefined) {
+      const gain = set.v[id] - set.v[base];
+      tip.push([`${gain >= 0 ? "+" : ""}${benchNum(gain, set.d)}`, `against ${BENCH_MODELS[base][0]}${board.ref ? "" : " alone"}`]);
+    }
+    if (set.more && set.more[id] !== undefined) tip.push([`${benchNum(set.more[id], 1)}%`, "of its matches won"]);
+    bench.tips.set(el, tip);
+    el.setAttribute("aria-label", `${full}: ${benchNum(set.v[id], set.d)}`);
+  }
+  void fig.offsetWidth;
+  fig.classList.add("go");
+}
+
+function benchTip(row, x, y) {
+  const tip = $("benchTip");
+  const lines = row && bench.tips.get(row);
+  if (!lines) return tip.classList.remove("on");
+  tip.textContent = "";
+  for (const [v, label] of lines) {
+    const p = document.createElement("div");
+    const b = document.createElement("b");
+    b.textContent = v;
+    p.append(b, document.createTextNode(label));
+    tip.append(p);
+  }
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x + 14))}px`;
+  tip.style.top = `${Math.max(8, y - r.height - 12)}px`;
+  tip.classList.add("on");
+}
+
+function buildBench() {
+  const sec = $("bench");
+  sec.hidden = !state.cases.length;
+  if (sec.hidden || bench.built) return;
+  bench.built = true;
+  for (const side of Object.keys(BENCH)) benchBoard(side);
+}
+
+function initBench() {
+  const sec = $("bench");
+  const pick = (seg, key) => seg.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-k]");
+    if (!btn || bench[key] === btn.dataset.k) return;
+    bench[key] = btn.dataset.k;
+    for (const o of seg.children) o.setAttribute("aria-pressed", String(o === btn));
+    benchBoard(key);
+  });
+  for (const side of Object.keys(BENCH)) pick($(`${BENCH[side].fig}Seg`), side);
+  sec.addEventListener("pointermove", (e) => benchTip(e.target.closest(".bl-row"), e.clientX, e.clientY));
+  sec.addEventListener("pointerleave", () => benchTip(null));
+  sec.addEventListener("focusin", (e) => {
+    const row = e.target.closest(".bl-row");
+    if (!row) return;
+    const r = row.getBoundingClientRect();
+    benchTip(row, r.left + r.width / 2, r.top);
+  });
+  sec.addEventListener("focusout", () => benchTip(null));
+  // Each group's bars grow once, when it first comes into view.
+  const groups = sec.querySelectorAll(".bench-cols");
+  if (REDUCED) return groups.forEach((g) => g.classList.add("on"));
+  const io = new IntersectionObserver((es) => {
+    for (const en of es) {
+      if (!en.isIntersecting) continue;
+      en.target.classList.add("on");
+      io.unobserve(en.target);
+    }
+  }, { threshold: 0.2 });
+  groups.forEach((g) => io.observe(g));
+}
+
 function branchPictures(bid) {
   const b = state.tree && state.tree.branches[bid];
   if (!b) return [];
@@ -2450,6 +2648,7 @@ function bindUI() {
   initTeaser();
   initFlow();
   initMix();
+  initBench();
 
   const treeEl = $("tree");
   treeEl.addEventListener("pointermove", (e) => {
