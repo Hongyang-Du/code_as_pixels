@@ -74,6 +74,21 @@ img{display:block;max-width:100%}
 .tz-eq{margin:8px 0 0;font:400 17px/1.4 var(--text);color:var(--ink2)}
 @media (min-width:735px){.tz-by{font-size:21px}}
 .tz:not([hidden])~.hero{padding-top:var(--sec)}
+.tz-stats{display:grid;gap:30px 0;max-width:1040px;margin:44px auto 0}
+.tz-sg>p{margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid var(--hair);font:400 17px/1.3 var(--text);color:var(--ink2)}
+.tz-sg>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.tz-stat{display:block;color:inherit;text-decoration:none}
+.tz-stat span{display:block}
+.tz-stat .tz-sn{display:flex;align-items:flex-end;justify-content:center;min-height:2.4em;font:600 19px/1.2 var(--display);letter-spacing:-.008em}
+.tz-stat b{display:block;margin-top:6px;font:600 clamp(34px,11vw,44px)/1.05 var(--display);letter-spacing:-.022em;font-variant-numeric:tabular-nums;transition:color .2s var(--ease)}
+.tz-stat:hover b{color:var(--blue)}
+.tz-sv{margin-top:8px;font:400 15px/1.3 var(--text);color:var(--ink2)}
+.tz-sv i{font-style:normal;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+@media (min-width:735px){
+  .tz-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}
+  .tz-stat b{font-size:clamp(40px,5.2vw,60px)}
+}
+@media (min-width:1040px){.tz-stat .tz-sn{min-height:0}}
 .tz-fig{position:relative;display:grid;gap:14px 40px;max-width:1040px;margin:48px auto 0;text-align:left}
 .tz-agent{display:flex;flex-direction:column;gap:16px;min-width:0}
 .tz-prompt{margin:0;min-height:60px;padding:17px 26px;border-radius:30px;background:var(--fill);font:600 19px/1.37 var(--text);letter-spacing:-.012em}
@@ -226,52 +241,41 @@ img{display:block;max-width:100%}
 .cta.lone{margin-top:32px}
 .err{display:block;max-width:min(680px,100%);margin:20px auto 0;padding:12px 22px;border:0;border-radius:22px;background:var(--fill);font:500 15px/1.4 var(--text);color:var(--ink);text-align:left}
 
-/* ---------- benchmarks: what the code adds to a frozen model, and where the editor ranks ---------- */
-.bench{--bar-mute:#c7c7cc;--bar-tuned:#8e8e93;--bar-code:#7db7f2;padding-top:var(--sec);text-align:center}
-.bench-cols{display:flex;flex-wrap:wrap;justify-content:center;gap:64px 72px;margin-top:44px;text-align:left}
-.bench-col{flex:1 1 480px;min-width:0;max-width:600px}
-.bench-h{margin:0 0 16px;font:600 24px/1.2 var(--display);letter-spacing:-.008em}
-.bench .fseg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;border-radius:24px}
-.bench .fseg button{padding:0 6px;border-radius:20px}
-#benchTi2iSeg{grid-template-columns:repeat(2,minmax(0,1fr))}
-.bench .fseg.lead button:first-child{grid-column:span 2}
+/* ---------- benchmarks: the paper's tables, shown whole ---------- */
+.bench{padding-top:var(--sec);text-align:center}
 .bench .bench-next{margin-top:var(--sec)}
-.bench-cap,.bench-key,.bench-sub{margin:14px 0 0;font:400 15px/1.3 var(--text);color:var(--ink2)}
-.bench-key{display:flex;flex-wrap:wrap;gap:6px 18px}
-.bench-key>span{display:inline-flex;align-items:center;gap:7px}
-.bench-key i{flex:none;width:14px;height:10px;border-radius:2px;background:var(--k)}
-.bench-sub{margin:10px 0 4px;padding-top:12px;border-top:1px solid var(--hair)}
-.bl{margin-top:12px}
-.bl-row{display:grid;grid-template-columns:minmax(0,13.6em) minmax(0,1fr) 4.2em;align-items:center;column-gap:14px;min-height:32px;margin:0 -10px;padding:0 10px;border-radius:10px;font:400 16px/1.2 var(--text);color:var(--ink2);outline-offset:-2px}
-.bl-row[tabindex]:hover,.bl-row:focus-visible{background:var(--band)}
-.bl-row.k-ours{font-weight:600;color:var(--ink)}
-.bl-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.bl-track{position:relative;height:14px}
-.bl-track i{position:absolute;top:0;bottom:0}
-.bl-bar{left:var(--l,0%);width:var(--w,0%);background:var(--k);transform:scaleX(var(--on,0));transform-origin:left;transition:transform .9s var(--ease),left .7s var(--ease),width .7s var(--ease)}
-.bench-cols.on .go .bl-bar{--on:1}
-.bl-bar{--k:var(--bar-mute);border-radius:0 4px 4px 0}
-.k-ours .bl-bar{--k:var(--blue)}
-.k-code .bl-bar{--k:var(--bar-code)}
-.k-tuned .bl-bar,.k-open .bl-bar{--k:var(--bar-tuned)}
-/* reference scores from other papers' judges: hatched, so they do not read as part of the ranking */
-.k-closed .bl-bar{background:repeating-linear-gradient(135deg,var(--bar-tuned) 0 2px,var(--bar-mute) 2px 6px)}
-.bl-row.neg .bl-bar{border-radius:4px 0 0 4px;transform-origin:right}
-.bl-zero{left:var(--x);width:1px;top:-9px!important;bottom:-9px!important;background:var(--hair)}
-.bl-val{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.bl-val b{font-weight:600;color:var(--ink)}
-.bl-axis{min-height:26px;align-items:start;color:var(--ink2)}
-.bl-axis em{position:absolute;top:4px;transform:translateX(-50%);font-size:15px;font-style:normal;font-variant-numeric:tabular-nums}
-.bench-tip{position:fixed;z-index:60;left:0;top:0;padding:10px 14px;border-radius:14px;background:rgba(29,29,31,.94);color:#fff;font:400 15px/1.4 var(--text);text-align:left;white-space:nowrap;box-shadow:var(--lift);pointer-events:none;opacity:0;transition:opacity .15s linear}
-.bench-tip.on{opacity:1}
-.bench-tip b{display:inline-block;min-width:3.4em;margin-right:.6em;font-weight:600;font-variant-numeric:tabular-nums}
-@media (max-width:599px){
-  .bench .fseg{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .bl-row{grid-template-columns:minmax(0,1fr) auto;row-gap:6px;padding-block:7px}
-  .bl-row .bl-name{grid-column:1/-1}
-  .bl-axis{display:none}
+.bench-block{margin-top:56px;text-align:left}
+.bench-h{margin:0;font:600 24px/1.2 var(--display);letter-spacing:-.008em}
+.bench-cap{margin:6px 0 0;font:400 17px/1.35 var(--text);color:var(--ink2)}
+.bt-scroll{margin-top:14px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.bt{--name:17.5em;--col:6.2em;table-layout:fixed;width:100%;min-width:calc(var(--name) + var(--n)*var(--col));border-collapse:separate;border-spacing:0;font:400 17px/1.25 var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt th,.bt td{padding:12px 10px;border-bottom:1px solid var(--hair);background:var(--page);text-align:right;vertical-align:top;font-weight:400}
+.bt thead th{vertical-align:bottom;font:600 15px/1.25 var(--text);color:var(--ink2)}
+.bt .bt-top th{padding-bottom:0;border-bottom:0;font-size:17px;color:var(--ink);text-align:center}
+.bt .bt-top span{display:block;padding-bottom:9px;border-bottom:1px solid var(--hair)}
+.bt .bt-top td{border-bottom:0}
+.bt-name{width:var(--name)}
+.bt .g{padding-left:24px}
+.bt thead td,.bt tbody th{position:sticky;left:0;z-index:1;padding-left:14px;padding-right:18px;text-align:left}
+.bt b{font-weight:700}
+.bt u{text-decoration-thickness:1.5px;text-underline-offset:4px}
+.bt small{display:block;margin-top:3px;font-size:15px;font-weight:400;color:var(--ink2)}
+.bt .k-ours th,.bt .k-ours td{background:#edf5fd}
+.bt .k-ours th{font-weight:600}
+.bt .bt-sub th{position:static;padding-top:26px;padding-bottom:8px;font-size:15px;color:var(--ink2)}
+.bt .bt-sub span{position:sticky;left:14px}
+.bt-na{color:var(--grey)}
+.bt tbody tr:last-child th,.bt tbody tr:last-child td{border-bottom:0}
+@media (max-width:734px){
+  .bench-block{margin-top:44px}
+  .bt{--name:9.6em;--col:6.6em;font-size:15px}
+  .bt th,.bt td{padding:10px 8px}
+  .bt thead th{white-space:normal}
+  .bt .g{padding-left:16px}
+  .bt thead td,.bt tbody th{padding-left:8px;padding-right:10px;white-space:normal;box-shadow:1px 0 0 var(--hair)}
+  .bt .bt-sub th{box-shadow:none}
+  .bt .bt-sub span{left:8px}
 }
-@media (prefers-reduced-motion:reduce){.bl-bar{transition:none}}
 
 /* ---------- viewer: picture left, trajectory right ---------- */
 .viewer{display:grid;gap:16px;margin-top:36px;padding-bottom:72px}
