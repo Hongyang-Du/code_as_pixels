@@ -2242,13 +2242,13 @@ const lb = { items: [], idx: 0 };
 
 /* ---------- Benchmarks: the paper's tables, shown whole ---------- */
 
-// Every model the paper compares, as [row label, kind]. Kinds: ours; code (ours with part of the method switched off);
+// Every model the paper compares, as [row label, kind, shorter label for the teaser chart]. Kinds: ours; code (ours with part of the method switched off);
 // open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev);
 // closed (closed models and agent systems, as their own papers report them: listed apart and never ranked).
 const BENCH_MODELS = {
-  qwen: ["Code as Pixels, Qwen-Image", "ours"],
-  flux: ["Code as Pixels, FLUX.1-dev", "ours"],
-  code: ["Code edit only, no diffusion", "code"],
+  qwen: ["Code as Pixels, Qwen-Image", "ours", "Ours, Qwen-Image"],
+  flux: ["Code as Pixels, FLUX.1-dev", "ours", "Ours, FLUX.1-dev"],
+  code: ["Code edit only, no diffusion", "code", "Ours, code edit only"],
   qwen0: ["Qwen-Image alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
   flux2: ["FLUX.2 Dev", "open"],
@@ -2384,56 +2384,55 @@ function benchTable(key) {
   $(t.fig).innerHTML = `<table class="bt" style="--n:${t.cols.length}"><colgroup><col class="bt-name"></colgroup><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 
-// The teaser's two charts, drawn from the tables: the points each frozen text-to-image model gains from the code, and
-// the editors ranked by GEditBench v2 arena Elo, as bars from the arena average of 1000.
-const ELO_AXIS = { min: 780, max: 1120, zero: 1000, ticks: [800, 900, 1000, 1100] };
-const GAIN_MAX = 50;
+// The teaser's two charts, drawn from the tables: each benchmark's score for Qwen-Image alone and with the code, and the
+// leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
+const TOP = { model: "qwen", editors: 8, zero: 1000 };
 
 function benchTop() {
   const t = BENCH.t2i;
-  const pair = [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]];
-  const gain = (id, c) => Number((t.v[id][c] - t.v[BENCH_BASE[id]][c]).toFixed(t.cols[c][1]));
-  const order = t.cols.map((_, c) => c).sort((a, b) => gain("flux", b) - gain("flux", a));
-  const gains = order.map((c) => {
+  const ours = TOP.model;
+  const base = BENCH_BASE[ours];
+  const alone = BENCH_MODELS[base][0];
+  const order = t.cols.map((_, c) => c).sort((a, b) => (t.v[ours][b] - t.v[base][b]) - (t.v[ours][a] - t.v[base][a]));
+  const pairs = order.map((c) => {
     const [name, d] = t.cols[c];
-    const bars = pair.map(([id]) => {
-      const g = gain(id, c);
-      return `<span class="tc-bar k-${id}" tabindex="0" data-tip="${id}:${c}"><i style="--f:${Math.max(0, g) / GAIN_MAX}"></i><b>${g >= 0 ? "+" : ""}${benchNum(g, d)}</b></span>`;
-    }).join("");
-    return `<div class="tc-row"><span class="tc-name">${name}</span><span class="tc-bars">${bars}</span></div>`;
+    return `<div class="tc-row" tabindex="0" data-tip="t2i:${c}"><span class="tc-name">${name}</span><span class="tc-pair"><i class="k-rest" style="--f:${t.v[base][c] / 100}"></i><i class="k-ours" style="--f:${t.v[ours][c] / 100}"></i></span><span class="tc-val">${benchNum(t.v[base][c], d)}<em>→</em><b>${benchNum(t.v[ours][c], d)}</b></span></div>`;
   }).join("");
 
   const e = BENCH.ti2i;
   const ELO = e.cols.findIndex(([name]) => name === "Elo");
-  const span = ELO_AXIS.max - ELO_AXIS.min;
-  const x = (v) => ((v - ELO_AXIS.min) / span) * 100;
-  const ranked = Object.keys(e.v).filter((id) => e.v[id][ELO] !== null).sort((a, b) => e.v[b][ELO] - e.v[a][ELO]);
-  const elo = ranked.map((id) => {
+  const all = Object.keys(e.v).filter((id) => e.v[id][ELO] !== null).sort((a, b) => e.v[b][ELO] - e.v[a][ELO]);
+  const shown = all.slice(0, TOP.editors);
+  const vals = shown.map((id) => e.v[id][ELO]);
+  const lo = Math.min(TOP.zero, ...vals);
+  const hi = Math.max(TOP.zero, ...vals);
+  const pad = (hi - lo) * 0.04;
+  const x = (v) => ((v - lo + pad) / (hi - lo + 2 * pad)) * 100;
+  const elo = shown.map((id) => {
     const v = e.v[id][ELO];
-    const kind = BENCH_MODELS[id][1] === "ours" ? `k-${id}` : "k-rest";
-    return `<div class="tc-row ${kind}${v < ELO_AXIS.zero ? " neg" : ""}" tabindex="0" data-tip="elo:${id}"><span class="tc-name">${escapeHtml(BENCH_MODELS[id][0])}</span><span class="tc-track"><i style="--l:${x(Math.min(v, ELO_AXIS.zero))}%;--w:${Math.abs(x(v) - x(ELO_AXIS.zero))}%"></i></span><b>${benchNum(v, 1)}</b></div>`;
+    const [name, kind, short] = BENCH_MODELS[id];
+    const k = kind === "ours" || kind === "code" ? kind : "rest";
+    return `<div class="tc-row k-${k}${v < TOP.zero ? " neg" : ""}" tabindex="0" data-tip="elo:${id}"><span class="tc-name">${escapeHtml(short || name)}</span><span class="tc-track"><i style="--l:${x(Math.min(v, TOP.zero))}%;--w:${Math.abs(x(v) - x(TOP.zero))}%"></i></span><b>${benchNum(v, 1)}</b></div>`;
   }).join("");
-  const axis = `<div class="tc-row tc-axis" aria-hidden="true"><span></span><span class="tc-track">${ELO_AXIS.ticks.map((k) => `<em style="left:${x(k)}%">${k}</em>`).join("")}</span><span></span></div>`;
+  const axis = `<div class="tc-row tc-axis" aria-hidden="true"><span></span><span class="tc-track"><em>${TOP.zero}</em></span><span></span></div>`;
 
-  const key = [["k-qwen", "Code as Pixels on Qwen-Image"], ["k-flux", "Code as Pixels on FLUX.1-dev"], ["k-rest", "Other open models"]];
   const box = $("tzStats");
-  box.innerHTML = `<p class="tz-key">${key.map(([k, label]) => `<span class="${k}"><i></i>${label}</span>`).join("")}</p><div class="tz-charts">`
-    + `<div class="tc tc-g"><h2>Text to image</h2><p>Points gained over the frozen model alone</p>${gains}</div>`
-    + `<div class="tc tc-e" style="--z:${x(ELO_AXIS.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, ${ranked.length} open models</p>${elo}${axis}</div></div>`;
+  box.innerHTML = `<div class="tz-charts">`
+    + `<div class="tc tc-g"><h2>Text to image</h2><p><span class="k-rest"><i></i>${alone}</span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
+    + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, top ${shown.length} of ${all.length}</p>${elo}${axis}</div></div>`;
 
   for (const el of box.querySelectorAll("[data-tip]")) {
     const [what, arg] = el.dataset.tip.split(":");
     if (what === "elo") {
       const WIN = e.cols.length - 1;
-      bench.tips.set(el, [[`${benchNum(e.v[arg][WIN], 1)}%`, "of its matches won"]]);
+      bench.tips.set(el, [[benchNum(e.v[arg][ELO], 1), BENCH_MODELS[arg][0]], [`${benchNum(e.v[arg][WIN], 1)}%`, "of its matches won"]]);
       el.setAttribute("aria-label", `${BENCH_MODELS[arg][0]}: Elo ${benchNum(e.v[arg][ELO], 1)}`);
     } else {
       const c = Number(arg);
       const [name, d] = t.cols[c];
-      const base = BENCH_BASE[what];
-      const model = pair.find(([id]) => id === what)[1];
-      bench.tips.set(el, [[`${benchNum(t.v[base][c], d)} → ${benchNum(t.v[what][c], d)}`, `${name}, ${model} alone and with Code as Pixels`]]);
-      el.setAttribute("aria-label", `${name}, ${model}: ${benchNum(t.v[base][c], d)} alone, ${benchNum(t.v[what][c], d)} with Code as Pixels`);
+      const g = Number((t.v[ours][c] - t.v[base][c]).toFixed(d));
+      bench.tips.set(el, [[benchNum(t.v[ours][c], d), BENCH_MODELS[ours][0]], [benchNum(t.v[base][c], d), alone], [`${g >= 0 ? "+" : ""}${benchNum(g, d)}`, `on ${name}`]]);
+      el.setAttribute("aria-label", `${name}: ${benchNum(t.v[base][c], d)} for ${alone}, ${benchNum(t.v[ours][c], d)} with Code as Pixels`);
     }
   }
   if (REDUCED) box.classList.add("on");
