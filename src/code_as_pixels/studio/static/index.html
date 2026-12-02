@@ -21,6 +21,37 @@
 
 <main>
 
+  <section class="tz wrap" id="teaser" hidden>
+    <h1 class="hx">Code as Pixels</h1>
+    <p class="lede">A vision-language model writes Python that repaints pixels. A frozen flow model renders them.</p>
+    <div class="fseg tz-seg" id="tzSeg" role="group" aria-label="Example" hidden>
+      <button type="button" data-tz="t2i" aria-pressed="true">Text to image</button>
+      <button type="button" data-tz="ti2i" aria-pressed="false">Image editing</button>
+    </div>
+    <div class="tz-fig" id="tzFig">
+      <div class="tz-agent">
+        <p class="tz-prompt" id="tzPrompt"></p>
+        <div class="tz-code" id="tzCodeBox"><pre id="tzCode"></pre></div>
+      </div>
+      <p class="tz-cap tz-ca"><b id="tzWho">Vision-language model</b><span>writes Python</span></p>
+      <div class="tz-model">
+        <div class="tz-box">
+        <div class="tz-stage" id="tzStage">
+          <img id="tzImg" alt="">
+          <img id="tzDraft" alt="">
+          <i class="tz-edge"></i>
+          <canvas id="tzVeil" aria-hidden="true"></canvas>
+          <i class="tz-ring"></i>
+          <span class="bd ok" id="tzOk"></span>
+        </div>
+        <div class="tz-rail" id="tzRail"><svg id="tzSvg" aria-hidden="true"></svg><i class="knob" id="tzKnob"></i></div>
+        </div>
+      </div>
+      <p class="tz-cap tz-cm"><b id="tzModel">Flow model</b><span>frozen</span></p>
+      <i class="tz-token" id="tzToken" aria-hidden="true"><img id="tzTokImg" alt=""><svg viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
+    </div>
+  </section>
+
   <section class="hero">
     <div class="bb-filter" id="bbFilter" hidden>
       <div class="fseg bb-seg" id="bbSeg" role="group" aria-label="Backbone">
