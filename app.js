@@ -1992,7 +1992,7 @@ function buildCaps() {
 /* ---------- One sampler: real edits, pinned on the dial where the model set it ---------- */
 
 // v = (1 - lam) * v_tar + lam * (v_tar - v_src + v_lin): lam = 0 is SDEdit, lam = 1 is FlowEdit. Each card is one
-// gallery edit at the lam it really ran with: the draft the code painted, and what the sampler rendered from it.
+// gallery edit at the lam it really ran with: the photo that went in, and what the sampler rendered.
 const MIX_MS = { glide: 900, hold: 2400 };
 const mix = { key: "", d: null, t0: 0, raf: 0, visible: false, sd: -1, on: -2 };
 
@@ -2066,9 +2066,10 @@ function buildMix() {
   $("mixCards").innerHTML = stops
     .map((x) => {
       const ex = { id: x.id, tree: x.tree };
-      const draft = tzUrl(ex, x.b.draft_view || x.b.draft, FRAME_W);
+      const root = x.tree.branches[x.tree.root_branch];
+      const src = tzUrl(ex, (root && root.final_image) || "", FRAME_W);
       const fin = tzUrl(ex, x.b.final_image, FRAME_W);
-      return `<button class="cap mixc" type="button"${x.id ? ` data-case="${escapeHtml(x.id)}"` : ""} style="--lam:${x.k.lam}"><span class="cap-pair"><img src="${escapeHtml(draft)}" alt="Draft" loading="lazy"><img src="${escapeHtml(fin)}" alt="Result" loading="lazy"></span><i class="mix-mini"></i><b>λ = ${x.k.lam.toFixed(2)}</b><span class="cap-ask">${escapeHtml(x.tree.prompt || "")}</span></button>`;
+      return `<button class="cap mixc" type="button"${x.id ? ` data-case="${escapeHtml(x.id)}"` : ""} style="--lam:${x.k.lam}"><span class="cap-pair"><img src="${escapeHtml(src)}" alt="Before" loading="lazy"><img src="${escapeHtml(fin)}" alt="After" loading="lazy"></span><i class="mix-mini"></i><b>λ = ${x.k.lam.toFixed(2)}</b><span class="cap-ask">${escapeHtml(x.tree.prompt || "")}</span></button>`;
     })
     .join("");
   const cards = Array.from($("mixCards").children);
