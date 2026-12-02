@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code as Pixels: Language Model Code for Better Image Diffusion</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-title">Code as Pixels</span>
+  <div class="fseg nav-seg" id="taskSeg" role="tablist" aria-label="Task" hidden>
+    <button type="button" role="tab" data-task="t2i" aria-pressed="true">T2I</button>
+    <button type="button" role="tab" data-task="ti2i" aria-pressed="false">TI2I</button>
+  </div>
+  <a class="pill ink" id="ghBtn" href="https://github.com/Hongyang-Du/code_as_pixels" target="_blank" rel="noopener">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+    Code
+    <span class="gh-stars" id="ghStars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .9 10.2 5.4l5 .7-3.6 3.5.9 5L8 12.2 3.5 14.6l.9-5L.8 6.1l5-.7z"/></svg><b id="ghStarVal"></b></span>
+  </a>
+  <span class="pill soon" aria-disabled="true" title="arXiv paper coming soon">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 2.6 12.8 13.4M12.8 2.6 3.2 13.4" stroke="#b31b1b" stroke-width="1.9" stroke-linecap="round"/><path d="M5.4 2.6 10.6 13.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".35"/></svg>
+    arXiv Paper <em>(Coming soon)</em>
+  </span>
+  <button id="demoBtn" class="pill out" type="button" hidden>Demo</button>
+  <a id="exportBtn" class="pill out" href="/api/export-html" download="code_as_pixels_tree.html" hidden>Export</a>
+</nav>
+
+<main>
+
+  <section class="tz wrap" id="teaser" hidden>
+    <h1 class="hx" data-len="l">Code as Pixels: Language Model Code for Better Image Diffusion</h1>
+    <p class="lede">A vision-language model writes Python that repaints pixels. A frozen flow model renders them.</p>
+    <div class="tz-fig" id="tzFig">
+      <div class="tz-agent">
+        <p class="tz-prompt" id="tzPrompt"></p>
+        <div class="tz-code" id="tzCodeBox"><pre id="tzCode"></pre></div>
+      </div>
+      <p class="tz-cap tz-ca"><b id="tzWho">Vision-language model</b><span>writes Python</span></p>
+      <div class="tz-model">
+        <div class="tz-box">
+        <div class="tz-rail" id="tzRail"><svg id="tzSvg" aria-hidden="true"></svg><i class="knob" id="tzKnob"></i></div>
+        <div class="tz-stage" id="tzStage">
+          <img id="tzImg" alt="">
+          <img id="tzDraft" alt="">
+          <i class="tz-edge"></i>
+          <canvas id="tzVeil" aria-hidden="true"></canvas>
+          <i class="tz-ring"></i>
+          <span class="bd ok" id="tzOk"></span>
+        </div>
+        </div>
+      </div>
+      <p class="tz-cap tz-cm"><b id="tzModel">Flow model</b><span>frozen</span></p>
+      <i class="tz-token" id="tzToken" aria-hidden="true"><img id="tzTokImg" alt=""><svg viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
+    </div>
+  </section>
+
+  <section class="mix wrap" id="mix" hidden>
+    <h2 class="hl-head">One sampler</h2>
+    <p class="lede">SDEdit noises the draft and lets the model redraw it. FlowEdit keeps the source and adds only what the edit changes. One velocity blends the two, and the model that writes the code picks the blend.</p>
+    <div class="mix-algo">
+      <p class="mix-when">Once</p>
+      <div class="mix-row">
+        <h3>Noise the draft the code painted</h3>
+        <div class="mx">
+          <p><i>z</i><sub>0</sub> = (1 − <i>β</i>) <i>z</i><sub>src</sub> + <i>β</i> <i>z</i><sub>draft</sub></p>
+          <p><i>x</i> = (1 − <i>σ</i><sub>0</sub>) <i>z</i><sub>0</sub> + <i>σ</i><sub>0</sub> <i>ε</i></p>
+        </div>
+      </div>
+      <p class="mix-when">Then at every step, from <i>σ</i><sub>0</sub> down to 0</p>
+      <div class="mix-row">
+        <h3>Ask the frozen model twice, on the same noise</h3>
+        <div class="mx">
+          <p><i>x</i><sub>src</sub> = (1 − <i>σ</i>) <i>z</i><sub>src</sub> + <i>σ</i> <i>ε</i></p>
+          <p><i>v</i><sub>tar</sub> = <i>v</i><sub>θ</sub>(<i>x</i>, target prompt)</p>
+          <p><i>v</i><sub>src</sub> = <i>v</i><sub>θ</sub>(<i>x</i><sub>src</sub>, source prompt)</p>
+        </div>
+      </div>
+      <div class="mix-row">
+        <h3>Blend the two samplers with one number<span class="mix-lam"><i>λ</i> = <b id="mixLam">0.00</b></span></h3>
+        <div class="mx">
+          <p class="mix-eq"><span><i>v</i> =</span><span class="mix-term mix-sd"><span>(1 − <i>λ</i>) <i>v</i><sub>tar</sub></span><small>SDEdit</small></span><span>+</span><span class="mix-term mix-fe"><span><i>λ</i> (<i>v</i><sub>tar</sub> − <i>v</i><sub>src</sub> + <i>v</i><sub>lin</sub>)</span><small>FlowEdit</small></span></p>
+          <p><i>v</i><sub>lin</sub> = <i>ε</i> − <i>z</i><sub>src</sub></p>
+        </div>
+      </div>
+      <div class="mix-row">
+        <h3>Step, and keep the source outside the mask</h3>
+        <div class="mx">
+          <p><i>x</i> ← <i>x</i> + Δ<i>σ</i> <i>v</i></p>
+          <p><i>x</i> ← <i>m</i> <i>x</i> + (1 − <i>m</i>) <i>x</i><sub>src</sub></p>
+        </div>
+      </div>
+    </div>
+    <div class="mix-fig" id="mixFig">
+      <div class="mix-stage">
+        <img id="mixA" alt="">
+        <img id="mixB" alt="">
+        <canvas id="mixVeil" aria-hidden="true"></canvas>
+        <span class="bd ok" id="mixOk"></span>
+      </div>
+      <div class="mix-card">
+        <div class="mix-plot" id="mixPlot"><span class="mix-ax">Noise</span><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
+        <div class="mix-dial"><span id="mixPins"></span><i class="knob"></i></div>
+        <div class="mix-ends"><p class="mix-sd"><b id="mixSd">100%</b><span>SDEdit</span></p><p class="mix-fe"><b id="mixFe">0%</b><span>FlowEdit</span></p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="hero">
+    <div class="bb-filter" id="bbFilter" hidden>
+      <div class="fseg bb-seg" id="bbSeg" role="group" aria-label="Backbone">
+        <button type="button" data-bb="all" aria-pressed="true">All Backbones</button>
+        <button type="button" data-bb="flux" aria-pressed="false">FLUX.1-dev</button>
+        <button type="button" data-bb="qwen" aria-pressed="false">Qwen-Image</button>
+      </div>
+    </div>
+    <div class="cases" id="cases" hidden></div>
+
+    <p class="eyebrow" id="heroEyebrow" hidden>Prompt</p>
+    <h1 class="hx" id="heroTitle">Code as Pixels</h1>
+
+    <form class="bar composer" id="composer" hidden>
+      <input id="promptInput" type="text" placeholder="Describe an image" aria-label="Prompt" autocomplete="off">
+      <input id="seedInput" class="seed" type="number" value="42" min="0" max="999999" aria-label="Seed" title="Seed">
+      <button id="genBaseBtn" class="cta" type="submit">Generate</button>
+    </form>
+
+    <button id="heroDemoBtn" class="cta lone" type="button" hidden>Load demo</button>
+    <button id="errorBanner" class="err" type="button" hidden></button>
+  </section>
+
+  <section class="viewer wrap" id="viewer" hidden>
+    <div class="stage" id="stage">
+      <img id="stageA" alt="">
+      <img id="stageB" alt="">
+      <canvas id="stageVeil" aria-hidden="true"></canvas>
+      <div class="stage-bar" id="stageBar" hidden><i id="progressFill"></i></div>
+    </div>
+
+    <div class="transport">
+      <button id="playBtn" class="round" type="button" aria-label="Play"></button>
+      <output id="readout" class="readout"></output>
+    </div>
+
+    <div class="tree-card" id="treeCard">
+      <div class="tree" id="tree">
+        <svg id="treeSvg" aria-hidden="true"><g id="gDim"></g><g id="gFx"></g><g id="gLit"></g><g id="gDots"></g></svg>
+        <div id="treeThumbs"></div>
+        <i class="fork-mark" id="forkMark" hidden></i>
+        <i class="ghost" id="ghost" hidden></i>
+        <i class="knob" id="knob"></i>
+      </div>
+    </div>
+
+    <div class="dock" id="dock" hidden>
+      <form class="bar steer" id="steerForm">
+        <input id="humanInstrInput" type="text" placeholder="Pick a step on the tree" aria-label="Instruction" autocomplete="off" disabled>
+        <button id="advBtn" class="round sm" type="button" aria-label="Controls" aria-expanded="false">
+          <svg viewBox="0 0 16 16"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/><circle cx="10" cy="4.5" r="1.9" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="6" cy="11.5" r="1.9" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+        </button>
+        <button id="previewDraftBtn" class="btn" type="button">Preview</button>
+        <button id="forkDenoiseBtn" class="btn ink" type="submit">Fork</button>
+      </form>
+      <button id="aiBtn" class="cta" type="button">Let AI take over</button>
+
+      <div class="adv" id="adv" hidden>
+        <div class="fseg" id="strategySeg" role="group" aria-label="Strategy">
+          <button type="button" data-strategy="filmstrip" aria-pressed="true">Rewind</button>
+          <button type="button" data-strategy="adaptive" aria-pressed="false">Adaptive</button>
+          <button type="button" data-strategy="multi-proposal" aria-pressed="false">Branch ×3</button>
+        </div>
+        <input id="advReentry" class="field" type="number" min="0" max="49" placeholder="Re-entry" aria-label="Re-entry step">
+        <select id="advEps" class="field" aria-label="Noise">
+          <option value="">Noise</option>
+          <option value="fresh">Fresh</option>
+          <option value="reuse">Reuse</option>
+        </select>
+        <input id="advSdeSteps" class="field" type="number" min="0" max="5" placeholder="SDE steps" aria-label="SDE steps">
+        <input id="advEta" class="field" type="number" min="0" max="0.8" step="0.1" placeholder="Eta" aria-label="SDE eta">
+      </div>
+    </div>
+  </section>
+
+  <section class="edit" id="edit" hidden>
+    <div class="wrap">
+      <h2 class="hl-head" id="editTitle"></h2>
+      <p class="lede" id="editLede" hidden></p>
+
+      <div class="fseg" id="viewSeg" role="group" aria-label="View">
+        <button type="button" data-view="final" aria-pressed="true">Result</button>
+        <button type="button" data-view="draft" aria-pressed="false">Edit</button>
+        <button type="button" data-view="mask" aria-pressed="false">Mask</button>
+        <button type="button" data-view="heat" aria-pressed="false">Change</button>
+      </div>
+
+      <div class="pair">
+        <div class="tile cmp" id="cmp">
+          <img id="cmpAfter" alt="">
+          <div class="cmp-clip" id="cmpClip"><img id="cmpBefore" alt=""></div>
+          <div class="cmp-handle" id="cmpHandle">
+            <i><svg viewBox="0 0 16 16"><path d="M6 4.5 2.5 8 6 11.5M10 4.5 13.5 8 10 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
+          </div>
+        </div>
+
+        <div class="tile code" id="codeTile">
+          <div class="code-actions">
+            <button id="rerunCodeBtn" class="btn" type="button" hidden>Re-run</button>
+            <button id="copyCodeBtn" class="round sm" type="button" aria-label="Copy code"></button>
+          </div>
+          <pre id="codeView"><code id="codeVal"></code></pre>
+          <textarea id="draftCodeEditor" spellcheck="false" aria-label="Code" hidden></textarea>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<dialog class="film" id="lightbox" aria-label="Image">
+  <img id="lbImg" alt="">
+  <button id="lbPrev" class="film-btn film-prev" type="button" aria-label="Previous"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>
+  <button id="lbNext" class="film-btn film-next" type="button" aria-label="Next"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>
+  <button id="lbClose" class="film-btn film-x" type="button" aria-label="Close"><svg viewBox="0 0 16 16"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button>
+</dialog>
+
+<script>window.__CAP_STATIC_SITE__ = "./data";</script>
+<script src="app.js" defer></script>
+</body>
+</html>

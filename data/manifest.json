@@ -1,0 +1,221 @@
+{
+  "active_case": "case01_four_sheep_trumpet",
+  "cases": [
+    {
+      "id": "case01_four_sheep_trumpet",
+      "task": "t2i",
+      "category": "",
+      "prompt": "four sheeps and a trumpet",
+      "backbone": "flux",
+      "n_branches": 4,
+      "thumb": "./data/cases/case01_four_sheep_trumpet/thumb.webp"
+    },
+    {
+      "id": "case02_five_sparkling_trumpets",
+      "task": "t2i",
+      "category": "",
+      "prompt": "five sparkling trumpets",
+      "backbone": "flux",
+      "n_branches": 3,
+      "thumb": "./data/cases/case02_five_sparkling_trumpets/thumb.webp"
+    },
+    {
+      "id": "case03_six_checkered_guitars",
+      "task": "t2i",
+      "category": "",
+      "prompt": "six checkered guitars",
+      "backbone": "flux",
+      "n_branches": 3,
+      "thumb": "./data/cases/case03_six_checkered_guitars/thumb.webp"
+    },
+    {
+      "id": "case04_cookie_bears_cars",
+      "task": "t2i",
+      "category": "",
+      "prompt": "a white cookie to the left of three bears, and five cars",
+      "backbone": "flux",
+      "n_branches": 3,
+      "thumb": "./data/cases/case04_cookie_bears_cars/thumb.webp"
+    },
+    {
+      "id": "case05_adaptive_trucks_toys",
+      "task": "t2i",
+      "category": "",
+      "prompt": "four trumpets and two brown trucks and four toys",
+      "backbone": "flux",
+      "n_branches": 3,
+      "thumb": "./data/cases/case05_adaptive_trucks_toys/thumb.webp"
+    },
+    {
+      "id": "case06_branch3_four_pink_elephants",
+      "task": "t2i",
+      "category": "",
+      "prompt": "four pink elephants",
+      "backbone": "flux",
+      "n_branches": 4,
+      "thumb": "./data/cases/case06_branch3_four_pink_elephants/thumb.webp"
+    },
+    {
+      "id": "case07_qwen_six_apples_mug",
+      "task": "t2i",
+      "category": "",
+      "prompt": "six red apples and a blue ceramic mug on a wooden table",
+      "backbone": "qwen",
+      "n_branches": 3,
+      "thumb": "./data/cases/case07_qwen_six_apples_mug/thumb.webp"
+    },
+    {
+      "id": "case08_qwen_candles_teacups",
+      "task": "t2i",
+      "category": "",
+      "prompt": "four purple candles to the left of three brass teacups on a wooden table",
+      "backbone": "qwen",
+      "n_branches": 2,
+      "thumb": "./data/cases/case08_qwen_candles_teacups/thumb.webp"
+    },
+    {
+      "id": "case09_qwen_checkered_cups",
+      "task": "t2i",
+      "category": "",
+      "prompt": "five checkered ceramic mugs to the right of two green apples on a table",
+      "backbone": "qwen",
+      "n_branches": 3,
+      "thumb": "./data/cases/case09_qwen_checkered_cups/thumb.webp"
+    },
+    {
+      "id": "case10_qwen_vases_oranges",
+      "task": "t2i",
+      "category": "",
+      "prompt": "four blue glass vases to the right of three oranges on a wooden table",
+      "backbone": "qwen",
+      "n_branches": 3,
+      "thumb": "./data/cases/case10_qwen_vases_oranges/thumb.webp"
+    },
+    {
+      "id": "case11_qwen_bottles_lemons",
+      "task": "t2i",
+      "category": "",
+      "prompt": "five green glass bottles to the right of three yellow lemons on a marble counter",
+      "backbone": "qwen",
+      "n_branches": 4,
+      "thumb": "./data/cases/case11_qwen_bottles_lemons/thumb.webp"
+    },
+    {
+      "id": "case12_qwen_teapots_pears",
+      "task": "t2i",
+      "category": "",
+      "prompt": "four red ceramic teapots to the right of two green pears on a wooden table",
+      "backbone": "qwen",
+      "n_branches": 3,
+      "thumb": "./data/cases/case12_qwen_teapots_pears/thumb.webp"
+    },
+    {
+      "id": "ti2i_01_dog_to_robot",
+      "task": "ti2i",
+      "category": "subject-replace",
+      "prompt": "Replace the dog with a robot.",
+      "backbone": "flux",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_01_dog_to_robot/thumb.webp"
+    },
+    {
+      "id": "ti2i_02_bear_to_glass",
+      "task": "ti2i",
+      "category": "material_alter",
+      "prompt": "Change the bear’s material to glass.",
+      "backbone": "qwen",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_02_bear_to_glass/thumb.webp"
+    },
+    {
+      "id": "ti2i_03_google_to_goose",
+      "task": "ti2i",
+      "category": "text_change",
+      "prompt": "Replace the text 'Google' with 'Goose'",
+      "backbone": "flux",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_03_google_to_goose/thumb.webp"
+    },
+    {
+      "id": "ti2i_04_cat_jumping",
+      "task": "ti2i",
+      "category": "motion_change",
+      "prompt": "Change the action of the cat to jumping",
+      "backbone": "flux",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_04_cat_jumping/thumb.webp"
+    },
+    {
+      "id": "ti2i_05_bg_forest",
+      "task": "ti2i",
+      "category": "background_change",
+      "prompt": "Change the background to a forest.",
+      "backbone": "qwen",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_05_bg_forest/thumb.webp"
+    },
+    {
+      "id": "ti2i_06_pink_elephant",
+      "task": "ti2i",
+      "category": "color_alter",
+      "prompt": "Change the color of the elephant to pink",
+      "backbone": "flux",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_06_pink_elephant/thumb.webp"
+    },
+    {
+      "id": "ti2i_07_flux_erase_stop_sign",
+      "task": "ti2i",
+      "category": "subject-remove",
+      "prompt": "Erase the stop sign",
+      "backbone": "flux",
+      "n_branches": 3,
+      "thumb": "./data/cases/ti2i_07_flux_erase_stop_sign/thumb.webp"
+    },
+    {
+      "id": "ti2i_08_qwen_american_comic",
+      "task": "ti2i",
+      "category": "style_change",
+      "prompt": "Turn the image into an American comic style.",
+      "backbone": "qwen",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_08_qwen_american_comic/thumb.webp"
+    },
+    {
+      "id": "ti2i_09_qwen_delete_laptop",
+      "task": "ti2i",
+      "category": "subject-remove",
+      "prompt": "Delete the computer.",
+      "backbone": "qwen",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_09_qwen_delete_laptop/thumb.webp"
+    },
+    {
+      "id": "ti2i_10_qwen_balloon_plane",
+      "task": "ti2i",
+      "category": "subject-add",
+      "prompt": "Add a balloon decoration strip below the airplane.",
+      "backbone": "qwen",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_10_qwen_balloon_plane/thumb.webp"
+    },
+    {
+      "id": "ti2i_11_flux_impressionist_blossom",
+      "task": "ti2i",
+      "category": "style_change",
+      "prompt": "Modify it into an Impressionist oil painting.",
+      "backbone": "flux",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_11_flux_impressionist_blossom/thumb.webp"
+    },
+    {
+      "id": "ti2i_12_qwen_edinburgh_poster",
+      "task": "ti2i",
+      "category": "text_change",
+      "prompt": "Replace the text 'SHEFFIELD' with 'EDINBURGH'",
+      "backbone": "qwen",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_12_qwen_edinburgh_poster/thumb.webp"
+    }
+  ]
+}
