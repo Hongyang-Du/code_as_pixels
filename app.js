@@ -1242,6 +1242,8 @@ const TZ_STEPS = [["prompt", 1400], ["pass", 2600], ["look", 1700], ["write", 26
 const tz = { trees: {}, pending: {}, ar: {}, ex: {}, settled: false, task: "", key: "", d: null, t0: 0, raf: 0, visible: false, ready: false, typedP: -1, typedC: -1, pic: "", painted: null, rev: -1, lit: {}, dots: [] };
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+// The edit that stands for image editing in the teaser, when the gallery has it.
+const TZ_FIRST = { ti2i: ["ti2i_05_bg_forest"] };
 
 function teaserSnippet(code) {
   const lines = String(code || "").replace(/\t/g, "    ").split("\n");
@@ -1297,7 +1299,9 @@ function syncTeaser() {
   let waiting = !state.cases.length;
   if (state.cases.length) {
     for (const task of ["t2i", "ti2i"]) {
-      for (const c of state.cases) {
+      const lead = TZ_FIRST[task] || [];
+      const order = state.cases.slice().sort((a, c) => lead.includes(c.id) - lead.includes(a.id));
+      for (const c of order) {
         if ((c.task || "t2i") !== task || (c.n_branches || 0) < 2) continue;
         const tree = (state.staticGallery && state.staticGallery[c.id]) || tz.trees[c.id];
         if (tree === undefined) waiting = true;
@@ -1695,7 +1699,7 @@ function initTeaser() {
 // anchor its tangent, followed to the line, is the preview of that step. The model writes code on one preview, the
 // code's output is noised back up to an earlier step, and a second path runs from there to the result.
 // An edit of a photograph has no first pass: the photo is already on the line, and its draft is noised up once.
-const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"] };
+const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"], ti2i: ["ti2i_01_dog_to_robot"] };
 const flow = { figs: {}, raf: 0, t0: 0, visible: false };
 
 function flowExample(task) {
