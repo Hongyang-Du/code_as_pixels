@@ -11,6 +11,12 @@
 
 <nav class="nav">
   <span class="nav-title">Code as Pixels</span>
+  <div class="nav-links" id="navLinks">
+    <a href="#how" hidden>Pipeline</a>
+    <a href="#mix" hidden>Sampler</a>
+    <a href="#caps" hidden>Capabilities</a>
+    <a href="#examples">Examples</a>
+  </div>
   <a class="pill ink" id="ghBtn" href="https://github.com/Hongyang-Du/code_as_pixels" target="_blank" rel="noopener">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
     Code
@@ -35,7 +41,7 @@
     <div class="tz-fig" id="tzFig">
       <div class="tz-agent">
         <p class="tz-prompt" id="tzPrompt"></p>
-        <div class="tz-code" id="tzCodeBox"><pre id="tzCode"></pre></div>
+        <div class="tz-code idle" id="tzCodeBox"><div class="tz-ghost" id="tzGhost" aria-hidden="true"></div><pre id="tzCode"></pre></div>
       </div>
       <p class="tz-cap tz-ca"><b id="tzWho">Vision-language model</b><span>writes Python</span></p>
       <div class="tz-model">
@@ -56,66 +62,33 @@
     </div>
   </section>
 
-  <section class="flow wrap" id="t2i" hidden>
-    <h2 class="hl-head">Text to image</h2>
-    <p class="flow-ask" id="flowAskT2i"></p>
-    <div class="flow-fig" id="flowT2i"></div>
-  </section>
-
-  <section class="flow wrap" id="ti2i" hidden>
-    <h2 class="hl-head">Image editing</h2>
-    <p class="flow-ask" id="flowAskTi2i"></p>
-    <div class="flow-fig" id="flowTi2i"></div>
+  <section class="flow wrap" id="how" hidden>
+    <div class="flow-col" id="t2i" hidden>
+      <h2 class="flow-h">Text to image</h2>
+      <p class="flow-ask" id="flowAskT2i"></p>
+      <div class="flow-fig" id="flowT2i"></div>
+    </div>
+    <div class="flow-col" id="ti2i" hidden>
+      <h2 class="flow-h">Image editing</h2>
+      <p class="flow-ask" id="flowAskTi2i"></p>
+      <div class="flow-fig" id="flowTi2i"></div>
+    </div>
   </section>
 
   <section class="mix wrap" id="mix" hidden>
     <h2 class="hl-head">One sampler</h2>
-    <p class="lede">SDEdit noises the draft and lets the model redraw it. FlowEdit keeps the source and adds only what the edit changes. One velocity blends the two, and the model that writes the code picks the blend.</p>
-    <div class="mix-algo">
-      <p class="mix-when">Once</p>
-      <div class="mix-row">
-        <h3>Noise the draft the code painted</h3>
-        <div class="mx">
-          <p><i>z</i><sub>0</sub> = (1 − <i>β</i>) <i>z</i><sub>src</sub> + <i>β</i> <i>z</i><sub>draft</sub></p>
-          <p><i>x</i> = (1 − <i>σ</i><sub>0</sub>) <i>z</i><sub>0</sub> + <i>σ</i><sub>0</sub> <i>ε</i></p>
-        </div>
-      </div>
-      <p class="mix-when">Then at every step, from <i>σ</i><sub>0</sub> down to 0</p>
-      <div class="mix-row">
-        <h3>Ask the frozen model twice, on the same noise</h3>
-        <div class="mx">
-          <p><i>x</i><sub>src</sub> = (1 − <i>σ</i>) <i>z</i><sub>src</sub> + <i>σ</i> <i>ε</i></p>
-          <p><i>v</i><sub>tar</sub> = <i>v</i><sub>θ</sub>(<i>x</i>, target prompt)</p>
-          <p><i>v</i><sub>src</sub> = <i>v</i><sub>θ</sub>(<i>x</i><sub>src</sub>, source prompt)</p>
-        </div>
-      </div>
-      <div class="mix-row">
-        <h3>Blend the two samplers with one number<span class="mix-lam"><i>λ</i> = <b id="mixLam">0.00</b></span></h3>
-        <div class="mx">
-          <p class="mix-eq"><span><i>v</i> =</span><span class="mix-term mix-sd"><span>(1 − <i>λ</i>) <i>v</i><sub>tar</sub></span><small>SDEdit</small></span><span>+</span><span class="mix-term mix-fe"><span><i>λ</i> (<i>v</i><sub>tar</sub> − <i>v</i><sub>src</sub> + <i>v</i><sub>lin</sub>)</span><small>FlowEdit</small></span></p>
-          <p><i>v</i><sub>lin</sub> = <i>ε</i> − <i>z</i><sub>src</sub></p>
-        </div>
-      </div>
-      <div class="mix-row">
-        <h3>Step, and keep the source outside the mask</h3>
-        <div class="mx">
-          <p><i>x</i> ← <i>x</i> + Δ<i>σ</i> <i>v</i></p>
-          <p><i>x</i> ← <i>m</i> <i>x</i> + (1 − <i>m</i>) <i>x</i><sub>src</sub></p>
-        </div>
-      </div>
-    </div>
+    <p class="mix-eq">
+      <span><i>v</i> =</span>
+      <span class="mix-term mix-sd"><span>(1 − <i>λ</i>) <i>v</i><sub>tar</sub></span><small><b id="mixSd">100%</b> SDEdit</small></span>
+      <span>+</span>
+      <span class="mix-term mix-fe"><span><i>λ</i> (<i>v</i><sub>tar</sub> − <i>v</i><sub>src</sub> + <i>v</i><sub>lin</sub>)</span><small><b id="mixFe">0%</b> FlowEdit</small></span>
+    </p>
+    <p class="mix-where"><span><i>v</i><sub>tar</sub> = <i>v</i><sub>θ</sub>(<i>x</i>, target prompt)</span><span><i>v</i><sub>src</sub> = <i>v</i><sub>θ</sub>(<i>x</i><sub>src</sub>, source prompt)</span><span><i>v</i><sub>lin</sub> = <i>ε</i> − <i>z</i><sub>src</sub></span></p>
     <div class="mix-fig" id="mixFig">
-      <div class="mix-stage">
-        <img id="mixA" alt="">
-        <img id="mixB" alt="">
-        <canvas id="mixVeil" aria-hidden="true"></canvas>
-        <span class="bd ok" id="mixOk"></span>
-      </div>
-      <div class="mix-card">
-        <div class="mix-plot" id="mixPlot"><span class="mix-ax">Noise</span><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
-        <div class="mix-dial"><span id="mixPins"></span><i class="knob"></i></div>
-        <div class="mix-ends"><p class="mix-sd"><b id="mixSd">100%</b><span>SDEdit</span></p><p class="mix-fe"><b id="mixFe">0%</b><span>FlowEdit</span></p></div>
-      </div>
+      <div class="mix-ends"><span>Redraws the draft</span><span>Keeps the photo</span></div>
+      <div class="mix-dial" id="mixDial"><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
+      <div class="mix-cards" id="mixCards"></div>
+      <p class="mix-note">Left, the draft the code painted. Right, what the frozen model rendered from it.</p>
     </div>
   </section>
 
@@ -124,7 +97,7 @@
     <div class="cap-grid" id="capGrid"></div>
   </section>
 
-  <section class="hero">
+  <section class="hero" id="examples">
     <div class="bb-filter">
       <div class="fseg bb-seg" id="taskSeg" role="group" aria-label="Task" hidden>
         <button type="button" data-task="t2i" aria-pressed="true">Text to image</button>
@@ -203,40 +176,38 @@
         <input id="advEta" class="field" type="number" min="0" max="0.8" step="0.1" placeholder="Eta" aria-label="SDE eta">
       </div>
     </div>
-  </section>
 
-  <section class="edit" id="edit" hidden>
-    <div class="wrap">
-      <h2 class="hl-head" id="editTitle"></h2>
-      <p class="lede" id="editLede" hidden></p>
+    <div class="vw-cap"><b id="editTitle"></b><span id="editLede" hidden></span></div>
 
-      <div class="fseg" id="viewSeg" role="group" aria-label="View">
+    <div class="tile cmp" id="cmp">
+      <img id="cmpAfter" alt="">
+      <div class="cmp-clip" id="cmpClip"><img id="cmpBefore" alt=""></div>
+      <div class="cmp-handle" id="cmpHandle">
+        <i><svg viewBox="0 0 16 16"><path d="M6 4.5 2.5 8 6 11.5M10 4.5 13.5 8 10 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
+      </div>
+    </div>
+
+    <div class="vw-seg">
+      <div class="fseg bb-seg" id="viewSeg" role="group" aria-label="View">
         <button type="button" data-view="final" aria-pressed="true">Result</button>
         <button type="button" data-view="draft" aria-pressed="false">Edit</button>
         <button type="button" data-view="mask" aria-pressed="false">Mask</button>
         <button type="button" data-view="heat" aria-pressed="false">Change</button>
       </div>
-
-      <div class="pair">
-        <div class="tile cmp" id="cmp">
-          <img id="cmpAfter" alt="">
-          <div class="cmp-clip" id="cmpClip"><img id="cmpBefore" alt=""></div>
-          <div class="cmp-handle" id="cmpHandle">
-            <i><svg viewBox="0 0 16 16"><path d="M6 4.5 2.5 8 6 11.5M10 4.5 13.5 8 10 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
-          </div>
-        </div>
-
-        <div class="tile code" id="codeTile">
-          <div class="code-actions">
-            <button id="rerunCodeBtn" class="btn" type="button" hidden>Re-run</button>
-            <button id="copyCodeBtn" class="round sm" type="button" aria-label="Copy code"></button>
-          </div>
-          <pre id="codeView"><code id="codeVal"></code></pre>
-          <textarea id="draftCodeEditor" spellcheck="false" aria-label="Code" hidden></textarea>
-        </div>
-      </div>
     </div>
+
+    <div class="tile code" id="codeTile">
+      <div class="code-actions">
+        <button id="rerunCodeBtn" class="btn" type="button" hidden>Re-run</button>
+        <button id="copyCodeBtn" class="round sm" type="button" aria-label="Copy code"></button>
+      </div>
+      <pre id="codeView"><code id="codeVal"></code></pre>
+      <textarea id="draftCodeEditor" spellcheck="false" aria-label="Code" hidden></textarea>
+    </div>
+
+    <p class="tile vw-none">Pick an edit on the tree to see its code</p>
   </section>
+
 
 </main>
 
