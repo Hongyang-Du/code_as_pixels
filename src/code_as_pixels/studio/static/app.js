@@ -2246,13 +2246,13 @@ const lb = { items: [], idx: 0 };
 // open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev);
 // closed (closed models and agent systems, as their own papers report them: listed apart and never ranked).
 const BENCH_MODELS = {
-  qwen: ["Code as Pixels, Qwen-Image", "ours", "Ours, Qwen-Image"],
+  qwen: ["Code as Pixels, Qwen-Image (1st gen)", "ours", "Ours, Qwen-Image (1st gen)"],
   flux: ["Code as Pixels, FLUX.1-dev", "ours", "Ours, FLUX.1-dev"],
   code: ["Code edit only, no diffusion", "code", "Ours, code edit only"],
-  qwen0: ["Qwen-Image alone", "open"],
+  qwen0: ["Qwen-Image (1st gen) alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
   flux2: ["FLUX.2 Dev", "open"],
-  qie: ["Qwen-Image-Edit", "tuned"],
+  qie: ["Qwen-Image-Edit (1st gen)", "tuned"],
   longcat: ["LongCat-Image-Edit", "tuned"],
   step1x: ["Step1X-Edit v1.1", "tuned"],
   kontext: ["FLUX.1 Kontext [dev]", "tuned"],
