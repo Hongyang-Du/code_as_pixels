@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -50,6 +51,12 @@ def build_static_site(gallery_dir: Path, out_dir: Path, default_case: str | None
     marker = '<script>window.__CAP_STATIC_SITE__ = "./data";</script>\n<script src="app.js" defer></script>'
     assert '<script src="app.js" defer></script>' in html, "Expected app.js script tag in index.html"
     html = html.replace('<script src="app.js" defer></script>', marker, 1)
+    # Browsers keep app.js and styles.css for ten minutes on GitHub Pages; a page that names the files by their
+    # content never runs against a stale copy of either.
+    for name in ("styles.css", "app.js"):
+        tag = hashlib.sha1((STATIC_DIR / name).read_bytes()).hexdigest()[:10]
+        assert f'"{name}"' in html, f"Expected a reference to {name} in index.html"
+        html = html.replace(f'"{name}"', f'"{name}?v={tag}"', 1)
     (out_dir / "index.html").write_text(html, encoding="utf-8")
     shutil.copy2(STATIC_DIR / "styles.css", out_dir / "styles.css")
     shutil.copy2(STATIC_DIR / "app.js", out_dir / "app.js")
