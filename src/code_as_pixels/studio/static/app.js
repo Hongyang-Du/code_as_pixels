@@ -39,7 +39,7 @@ function backboneShort(bb) {
 }
 
 // What is on screen right now: tree geometry, the lit path, and where the playhead is.
-const view = { L: null, chain: null, u: 0, stop: null, hover: null, playing: false, key: "", pendingSelect: null, sweep: false };
+const view = { L: null, chain: null, u: 0, stop: null, hover: null, playing: false, key: "", pendingSelect: null, sweep: false, side: false };
 
 const $ = (id) => document.getElementById(id);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -50,6 +50,8 @@ const ICON = {
   play: '<svg viewBox="0 0 16 16"><path d="M4.5 2.6v10.8L13.4 8z" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>',
   ai: '<svg viewBox="0 0 16 16"><path d="M8 1.5C8.5 5.5 10.5 7.5 14.5 8 10.5 8.5 8.5 10.5 8 14.5 7.5 10.5 5.5 8.5 1.5 8 5.5 7.5 7.5 5.5 8 1.5z" fill="currentColor"/></svg>',
+  code: '<svg viewBox="0 0 16 16"><path d="M5.2 4.4 1.8 8l3.4 3.6M10.8 4.4 14.2 8l-3.4 3.6M9.2 3 6.8 13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+  model: '<svg viewBox="0 0 16 16"><path d="M1.8 10.6c2.2 0 2.4-5.2 4.3-5.2s1.9 5.2 3.8 5.2 2.1-5.2 4.3-5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>',
   human: '<svg viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.7" fill="currentColor"/><path d="M2.8 14c0-3 2.3-4.9 5.2-4.9s5.2 1.9 5.2 4.9z" fill="currentColor"/></svg>',
   check: '<svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   copy: '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M10.5 3.5v-.2c0-.7-.6-1.3-1.3-1.3H3.8c-.7 0-1.3.6-1.3 1.3v5.4c0 .7.6 1.3 1.3 1.3H4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>',
@@ -214,7 +216,8 @@ function layout(tree, W) {
   };
   const F = W >= 600 ? 88 : W >= 440 ? 68 : 52;
   const D = Math.round(F * 0.72);
-  const pitch = F + (W >= 600 ? 30 : 20);
+  // Beside the tree every lane has its note, and a note needs a little more height than a picture.
+  const pitch = F + (W >= 600 ? (view.side ? 48 : 30) : 20);
   const pad = 10;
   const xL = D / 2 + 6;
   const xR = W - F / 2 - 6;
@@ -484,7 +487,7 @@ function editMarkup(L) {
     const name = editName(k);
     const mix = editMix(k);
     const act = editAction(b);
-    const badge = `<span class="bd a-${b.author === "human" ? "human" : "ai"}">${b.author === "human" ? ICON.human : ICON.ai}</span>`;
+    const badge = `<span class="bd a-${b.author === "human" ? "human" : "ai"}">${b.author === "human" ? ICON.human : ICON.code}</span>`;
     dim += `<path class="rail" d="${ln.link.d}"/>`;
     if (ln.run) {
       dim += `<path class="rail env${k.fresh ? " steps" : ""}" style="--gap:${ln.gap}" d="${ln.env}"/><path class="rail" d="${ln.path}"/>`;
@@ -733,24 +736,79 @@ function present(item) {
 
 /* ---------- Tree rendering ---------- */
 
-const els = { lit: [], dots: [], thumbs: [], labels: [], fx: {} };
+const els = { lit: [], dots: [], thumbs: [], labels: [], notes: [], fx: {} };
+
+/* ---------- What every node did, in words ---------- */
+
+const EDIT_STEP = {
+  INIT: "Writes the edit as code",
+  TUNE: "Keeps the code, retunes the sampler",
+  REVISE: "Rewrites the code and renders again",
+  CHAIN: "Adds code on top of the last result",
+};
+
+// Who acted at a node, what it changed, and what its code painted.
+function noteOf(tree, b, root) {
+  if (root) {
+    return { cls: "base", icon: ICON.model, who: backboneLabel(tree.backbone), at: `${tree.steps || 50} steps`, head: "Denoises the prompt from noise", body: "" };
+  }
+  const human = b.author === "human";
+  let head = b.short_summary || b.label || "";
+  let body = String(b.code_plan || "");
+  let at = "";
+  if (tree.task === "ti2i") {
+    const k = editKnobs(tree, b);
+    const plan = body.toUpperCase();
+    const key = Object.keys(EDIT_STEP).find((p) => plan.startsWith(p));
+    if (key) head = EDIT_STEP[key];
+    // The review written after a round stands for it, unless it is busy comparing other rounds.
+    const said = String(b.diagnosis || "");
+    const own = (String(b.label || "").match(/\d+/) || [""])[0];
+    const others = (said.match(/\bRound \d+/g) || []).some((r) => r !== `Round ${own}`);
+    body = key ? (/\bImage \d/.test(said) || others ? "" : said) : body;
+    at = k.mode === "code_only" ? "No diffusion steps" : `From step ${k.s} of ${k.T}`;
+  } else {
+    const e = Number(b.edit_step) || 0;
+    const r = Number(b.reentry_step ?? e) || 0;
+    at = r < e ? `Step ${e}, rewound to ${r}` : `Step ${e}`;
+  }
+  return { cls: human ? "human" : "ai", icon: human ? ICON.human : ICON.code, who: human ? "A person asked" : "Coding agent", at, head, body };
+}
+
+function notesMarkup(L, tree) {
+  return L.list
+    .map((b) => {
+      const ln = L.lanes[b.id];
+      const n = noteOf(tree, b, ln.root);
+      const ok = b.winner || b.ai_accepted ? `<span class="nt-ok">${ICON.check}Picked</span>` : "";
+      const pos = view.side ? ` style="top:${ln.y}px"` : "";
+      return `<button class="nt a-${n.cls}" type="button" data-bid="${escapeHtml(b.id)}"${pos}><span class="nt-who"><i class="nt-ic">${n.icon}</i><b>${escapeHtml(n.who)}</b><em>${escapeHtml(n.at)}</em>${ok}</span><strong>${escapeHtml(n.head)}</strong>${n.body ? `<span class="nt-body">${escapeHtml(n.body)}</span>` : ""}</button>`;
+    })
+    .join("");
+}
 
 function renderTree() {
   const el = $("tree");
+  const card = $("treeCard");
   if (!hasTree()) {
     view.L = view.chain = null;
     el.style.height = "0px";
-    $("gDim").innerHTML = $("gFx").innerHTML = $("gLit").innerHTML = $("gDots").innerHTML = $("treeThumbs").innerHTML = "";
+    $("gDim").innerHTML = $("gFx").innerHTML = $("gLit").innerHTML = $("gDots").innerHTML = $("treeThumbs").innerHTML = $("treeNotes").innerHTML = "";
+    els.notes = [];
     setVeil(null, 0);
     $("knob").hidden = true;
     return;
   }
+  // On a wide card the notes stand beside the tree, one level with each lane; otherwise they follow it.
+  const cs = getComputedStyle(card);
+  view.side = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) >= 1080;
+  card.classList.toggle("side", view.side);
   const W = Math.floor(el.clientWidth);
   if (W <= 0) return;
   const L = (view.L = layout(state.tree, W));
   const svg = $("treeSvg");
   el.style.height = `${L.H}px`;
-  el.style.setProperty("--bd", L.F >= 88 ? "24px" : "18px");
+  el.style.setProperty("--bd", L.F >= 88 ? "30px" : "24px");
   el.style.setProperty("--lbs", L.lbs ? `${L.lbs}px` : L.F >= 88 ? "15px" : "13px");
   svg.setAttribute("width", W);
   svg.setAttribute("height", L.H);
@@ -773,7 +831,7 @@ function renderTree() {
       dots += `<circle class="dot" data-bid="${id}" data-step="${k.step}" cx="${k.x}" cy="${ln.y}" r="4"/>`;
     }
     if (ln.hasStart) {
-      const badge = ln.root ? "" : `<span class="bd a-${b.author === "ai" ? "ai" : "human"}">${b.author === "ai" ? ICON.ai : ICON.human}</span>`;
+      const badge = ln.root ? "" : `<span class="bd a-${b.author === "ai" ? "ai" : "human"}">${b.author === "ai" ? ICON.code : ICON.human}</span>`;
       thumbs += `<button class="tn start" type="button" data-bid="${id}" data-kind="${ln.root ? "noise" : "draft"}" aria-label="${escapeHtml(ln.root ? "Noise" : b.short_summary || b.label || b.id)}" style="left:${ln.xs - L.D / 2}px;top:${ln.y - L.D / 2}px;width:${L.D}px;height:${L.D}px"><img src="${ln.startThumb}" alt="" decoding="async" draggable="false">${badge}</button>`;
     }
     // What this branch changed, written along its rail.
@@ -794,6 +852,8 @@ function renderTree() {
   els.dots = Array.from($("gDots").children);
   els.thumbs = Array.from($("treeThumbs").querySelectorAll(".tn"));
   els.labels = Array.from($("treeThumbs").querySelectorAll(".lb"));
+  $("treeNotes").innerHTML = notesMarkup(L, state.tree);
+  els.notes = Array.from($("treeNotes").children);
   $("knob").hidden = false;
   renderChain();
 }
@@ -834,6 +894,10 @@ function renderChain() {
   }
   for (const t of els.thumbs) t.classList.toggle("sel", t.dataset.kind === "final" && t.dataset.bid === state.selected);
   for (const lb of els.labels) lb.classList.toggle("on", ch.chain.some((b) => b.id === lb.dataset.lb));
+  for (const nt of els.notes) {
+    nt.classList.toggle("on", ch.chain.some((b) => b.id === nt.dataset.bid));
+    nt.classList.toggle("sel", nt.dataset.bid === state.selected);
+  }
   renderForkMark();
   setU(Math.min(view.u, ch.total));
 }
@@ -1239,7 +1303,7 @@ function initCurtain() {
 // and the repainted picture is noised back up and denoised along a new branch. Editing: the code repaints the
 // photograph itself and the model renders it in.
 // The two examples come from the gallery and stay put while the page below moves from case to case.
-const TZ_STEPS = [["prompt", 1400], ["pass", 2600], ["look", 2000], ["write", 2600], ["paint", 2300], ["render", 3000], ["rest", 2000], ["back", 700]];
+const TZ_STEPS = [["prompt", 900], ["pass", 1700], ["look", 1300], ["write", 1800], ["paint", 1500], ["render", 2000], ["rest", 1500], ["back", 500]];
 const tz = { trees: {}, pending: {}, ar: {}, ex: {}, settled: false, task: "", key: "", d: null, t0: 0, raf: 0, visible: false, ready: false, typedP: -1, typedC: -1, pic: "", painted: null, rev: -1, lit: {}, dots: [] };
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -2009,16 +2073,16 @@ function buildCaps() {
 /* ---------- One sampler: real edits, pinned on the dial where the model set it ---------- */
 
 // v = (1 - lam) * v_tar + lam * (v_tar - v_src + v_lin): lam = 0 is SDEdit, lam = 1 is FlowEdit. Each card is one
-// gallery edit at the lam it really ran with: the photo that went in, and what the sampler rendered.
+// gallery edit at the lam it really ran with: the photo that went in, and the picture the edit ended on.
 const MIX_MS = { glide: 900, hold: 2400 };
 const mix = { key: "", d: null, t0: 0, raf: 0, visible: false, sd: -1, on: -2 };
 
 // One edit per gallery case: the last sampled round on the way to its chosen result.
 function mixStops() {
   const out = [];
-  const add = (id, tree, b) => {
+  const add = (id, tree, b, tip) => {
     const k = editKnobs(tree, b);
-    if (k.mode !== "code_only" && b.final_image && (b.draft_view || b.draft)) out.push({ id, tree, b, k });
+    if (k.mode !== "code_only" && b.final_image && (b.draft_view || b.draft)) out.push({ id, tree, b, k, tip: tip || b });
     return out.length;
   };
   if (!state.cases.length) {
@@ -2037,7 +2101,7 @@ function mixStops() {
     const chain = tree ? tzPick(tree) || [] : [];
     for (let i = chain.length - 1; i > 0; i--) {
       const had = out.length;
-      if (add(c.id, tree, chain[i]) > had) break;
+      if (add(c.id, tree, chain[i], chain[chain.length - 1]) > had) break;
     }
   }
   return waiting ? null : out;
@@ -2085,7 +2149,7 @@ function buildMix() {
       const ex = { id: x.id, tree: x.tree };
       const root = x.tree.branches[x.tree.root_branch];
       const src = tzUrl(ex, (root && root.final_image) || "", FRAME_W);
-      const fin = tzUrl(ex, x.b.final_image, FRAME_W);
+      const fin = tzUrl(ex, x.tip.final_image || x.b.final_image, FRAME_W);
       return `<button class="cap mixc" type="button"${x.id ? ` data-case="${escapeHtml(x.id)}"` : ""} style="--lam:${x.k.lam}"><span class="cap-pair"><img src="${escapeHtml(src)}" alt="Before" loading="lazy"><img src="${escapeHtml(fin)}" alt="After" loading="lazy"></span><i class="mix-mini"></i><b>λ = ${x.k.lam.toFixed(2)}</b><span class="cap-ask">${escapeHtml(x.tree.prompt || "")}</span></button>`;
     })
     .join("");
@@ -2413,6 +2477,11 @@ function bindUI() {
     if (!same) selectBranch(hit.bid);
     if (state.live && hit.kind === "frame" && hit.latent) setForkTarget(hit);
     else if (same) present(hit);
+  });
+
+  $("treeNotes").addEventListener("click", (e) => {
+    const nt = e.target.closest(".nt");
+    if (nt && nt.dataset.bid !== state.selected) selectBranch(nt.dataset.bid);
   });
 
   const ro = new ResizeObserver(() => {
