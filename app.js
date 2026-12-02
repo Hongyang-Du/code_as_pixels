@@ -1235,15 +1235,16 @@ function initCurtain() {
 
 /* ---------- Teaser: the whole idea in one take, once for each task ---------- */
 
-// Generating: the model runs from noise, someone looks at the picture, and the code repaints one step of the run
-// while that step is still mostly noise. Editing: the code repaints the photograph itself and the model renders it in.
+// Generating: the model runs from noise, someone looks at one step's clean preview, the code repaints that preview,
+// and the repainted picture is noised back up and denoised along a new branch. Editing: the code repaints the
+// photograph itself and the model renders it in.
 // The two examples come from the gallery and stay put while the page below moves from case to case.
-const TZ_STEPS = [["prompt", 1400], ["pass", 2600], ["look", 1700], ["write", 2600], ["paint", 1500], ["render", 2600], ["rest", 2000], ["back", 700]];
+const TZ_STEPS = [["prompt", 1400], ["pass", 2600], ["look", 2000], ["write", 2600], ["paint", 2300], ["render", 3000], ["rest", 2000], ["back", 700]];
 const tz = { trees: {}, pending: {}, ar: {}, ex: {}, settled: false, task: "", key: "", d: null, t0: 0, raf: 0, visible: false, ready: false, typedP: -1, typedC: -1, pic: "", painted: null, rev: -1, lit: {}, dots: [] };
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 // The edit that stands for image editing in the teaser, when the gallery has it.
-const TZ_FIRST = { ti2i: ["ti2i_05_bg_forest"] };
+const TZ_FIRST = { ti2i: ["ti2i_02_bear_to_glass"] };
 
 function teaserSnippet(code) {
   const lines = String(code || "").replace(/\t/g, "    ").split("\n");
@@ -1493,7 +1494,7 @@ function buildTeaser() {
     const ind = l.length - l.trimStart().length;
     return { ind, w: Math.min(l.length - ind, 56) };
   }));
-  $("tzWho").textContent = b.author === "human" ? "A person" : "Vision-language model";
+  $("tzWho").textContent = b.author === "human" ? "A person" : "Coding agent";
   $("tzModel").textContent = backboneLabel(tree.backbone);
   $("tzOk").innerHTML = ICON.check;
   $("tzDraft").src = draft;
@@ -1581,25 +1582,28 @@ function tzApply(i, f) {
     pic = at(d.framesA, kx);
     haze = d.sigAt(kx);
   } else if (i >= 2) {
-    // Back to the step that gets edited: for a generated picture that step is still mostly noise.
-    const g = i === 2 ? ease(clamp01(f / 0.4)) : 1;
+    // Back to the step that gets edited. What is looked at and painted on is that step's clean preview, so the
+    // noise lifts as soon as the playhead gets there and stays off until the edit goes back into the model.
+    const g = i === 2 ? ease(clamp01(f / 0.36)) : 1;
     kx = d.pass ? d.x1 + (d.xe - d.x1) * g : d.x0;
     litA = d.pass ? kx - d.x0 : 0;
     pic = d.pass && g < 1 ? at(d.framesA, kx) : d.seen;
-    haze = d.pass ? (g < 1 ? d.sigAt(kx) : d.se) : 0;
+    if (d.pass) haze = g < 1 ? d.sigAt(kx) : i === 2 ? d.se * (1 - ease(clamp01((f - 0.36) / 0.18))) : 0;
   }
   if (i >= 5) {
     const lenL = d.link ? d.link.len : 0;
     const lenB = d.x1 - d.xr;
-    const u = (i === 5 ? clamp01(f / 0.92) : 1) * (lenL + lenB);
-    litL = Math.min(lenL, u);
-    litB = Math.max(0, u - lenL);
-    if (u < lenL) {
-      const p = d.link.at(u / lenL);
+    // Down the fork the clean draft is noised up to the step it re-enters at; the new branch then denoises it.
+    const cut = lenL ? 0.26 : 0;
+    const down = i === 5 && cut ? ease(clamp01(f / cut)) : 1;
+    litL = lenL * down;
+    litB = (i === 5 ? clamp01((f - cut) / (0.92 - cut)) : 1) * lenB;
+    if (down < 1) {
+      const p = d.link.at(down);
       kx = p.x;
       ky = p.y;
       pic = d.draft;
-      haze = d.se + (d.sr - d.se) * (u / lenL);
+      haze = d.sr * down;
     } else {
       const run = lenB > 1 ? litB / lenB : 1;
       kx = d.xr + litB;
@@ -1630,13 +1634,14 @@ function tzApply(i, f) {
   $("tzKnob").style.transform = `translate(${kx}px,${ky}px)`;
   set("--knob", ((d.pass && i >= 1) || (d.renders && i >= 5)) && i <= 6 ? 1 : 0);
 
-  // The draft is wiped in over the step it edits; from the render on, the picture underneath carries it.
+  // The draft is wiped in over the clean preview it edits and held there; from the render on, the picture
+  // underneath carries it.
   set("--draft", i === 4 ? 1 : 0);
-  set("--wipe", i === 4 ? ease(clamp01((f - 0.4) / 0.55)) : 0);
-  set("--wiping", i === 4 && f > 0.4 && f < 0.95 ? 1 : 0);
+  set("--wipe", i === 4 ? ease(clamp01((f - 0.28) / 0.36)) : 0);
+  set("--wiping", i === 4 && f > 0.28 && f < 0.63 ? 1 : 0);
 
   const box = d.maskv && d.maskv.box;
-  const ring = box && box.frac < 0.5 ? (i === 2 ? clamp01((f - 0.45) / 0.3) : i === 3 ? 1 : i === 4 ? 1 - clamp01((f - 0.4) / 0.3) : 0) : 0;
+  const ring = box && box.frac < 0.5 ? (i === 2 ? clamp01((f - 0.5) / 0.25) : i === 3 ? 1 : i === 4 ? 1 - clamp01((f - 0.28) / 0.22) : 0) : 0;
   set("--ring", ring);
   if (box) {
     fig.style.setProperty("--rx", `${box.cx * 100}%`);
@@ -1657,12 +1662,12 @@ function tzApply(i, f) {
 
   // What changes hands: the picture goes to whoever writes the code, the code comes back to the picture.
   const tok = $("tzToken");
-  const kind = i === 2 && f > 0.45 ? "pic" : i === 4 && f < 0.4 ? "code" : "";
+  const kind = i === 2 && f > 0.55 ? "pic" : i === 4 && f < 0.28 ? "code" : "";
   if (!kind) {
     tok.style.opacity = 0;
     return;
   }
-  const tt = kind === "pic" ? clamp01((f - 0.45) / 0.5) : clamp01(f / 0.4);
+  const tt = kind === "pic" ? clamp01((f - 0.55) / 0.42) : clamp01(f / 0.28);
   const fr = fig.getBoundingClientRect();
   const a = $("tzStage").getBoundingClientRect();
   const c = $("tzCodeBox").getBoundingClientRect();
@@ -1697,9 +1702,10 @@ function initTeaser() {
 
 // Noise sits top left and clean pictures sit on the dotted line. A first pass bends down from one to the other; at an
 // anchor its tangent, followed to the line, is the preview of that step. The model writes code on one preview, the
-// code's output is noised back up to an earlier step, and a second path runs from there to the result.
-// An edit of a photograph has no first pass: the photo is already on the line, and its draft is noised up once.
-const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"], ti2i: ["ti2i_01_dog_to_robot"] };
+// code's output is noised back up to an earlier step, and a second path forks off the first one there and runs to
+// the result. An edit of a photograph has no first pass: the photo is already on the line, and its draft is noised
+// up once. Arrows are what the agent does; the two curves without arrowheads are the model denoising.
+const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"], ti2i: ["ti2i_02_bear_to_glass"] };
 const flow = { figs: {}, raf: 0, t0: 0, visible: false };
 
 function flowExample(task) {
@@ -1817,6 +1823,7 @@ function buildFlow(task) {
   let t = 0.3;
   let seen = null;
   let B;
+  let dir;
   if (task === "ti2i") {
     const ps = th + 10;
     const px = nx + (xf - nx) * (big ? 0.36 : 0.3);
@@ -1826,6 +1833,7 @@ function buildFlow(task) {
     note("Photo", px + ps / 2 + 10, yb + 8 + ps / 2 - 11, t);
     seen = { x: px, y: yb + 8 + ps + 5 };
     B = { x: px + (nx - px) * s.sigma, y: yb + (ny - yb) * s.sigma };
+    dir = { x: px - nx, y: yb - ny };
     t += 0.5;
   } else {
     let picks = s.picks;
@@ -1855,8 +1863,10 @@ function buildFlow(task) {
     while (i < knots.length - 1 && knots[i].step < s.rs) i++;
     const a = knots[i - 1];
     const c = knots[i];
-    const p = at(Math.max(0.16, Math.min(0.9, a.t + (c.t - a.t) * (c.step > a.step ? clamp01((s.rs - a.step) / (c.step - a.step)) : 0))));
+    const tb = Math.max(0.16, Math.min(0.9, a.t + (c.t - a.t) * (c.step > a.step ? clamp01((s.rs - a.step) / (c.step - a.step)) : 0)));
+    const p = at(tb);
     B = { x: p.x, y: p.y };
+    dir = { x: (xf - nx) * tb, y: (yb - ny) * (1 - tb) };
     t = tf + 0.4;
   }
 
@@ -1889,14 +1899,21 @@ function buildFlow(task) {
   else note("The code's output", out.x + op + 14, oy - 11, n(t + 0.3));
   t += 1;
 
-  // Back up into the noise, and down again along a new path.
+  // Back up into the noise.
   const w3 = `M${out.x - 7} ${oy}H${m + 12}Q${m} ${oy} ${m} ${oy - 12}V${n(B.y + 12)}Q${m} ${n(B.y)} ${m + 12} ${n(B.y)}H${n(B.x - 14)}${head(B.x - 14, B.y, 1, 0)}`;
   rail(w3);
   lit(w3, "a-ai", t, 0.9);
   note(s.back, B.x + (big ? 16 : 26), B.y - 36, t, "ai");
   t += 0.9;
+  // Down again along a new path. It is a branch of the trajectory, not a step of the agent: it leaves the fork
+  // along the first path's tangent and has no arrowhead.
   const run = end.x - B.x;
-  const again = `M${n(B.x)} ${n(B.y)}C${n(B.x + run * 0.34)} ${n(B.y)} ${n(end.x - run * 0.4)} ${end.y} ${end.x} ${end.y}${head(end.x, end.y, 1, 0)}`;
+  const dl = Math.hypot(dir.x, dir.y) || 1;
+  const ux = dir.x / dl;
+  const uy = dir.y / dl;
+  end.y = Math.max(end.y, Math.min(yb, n(B.y + 16)));
+  const reach = Math.max(8, Math.min(run * 0.3, uy > 0.01 ? ((end.y - B.y) * 0.9) / uy : run * 0.3));
+  const again = `M${n(B.x)} ${n(B.y)}C${n(B.x + ux * reach)} ${n(B.y + uy * reach)} ${n(end.x - run * 0.45)} ${end.y} ${end.x} ${end.y}`;
   rail(again);
   lit(again, "a-ai", t, 1.3);
   dots += `<circle class="dot a-ai on" cx="${n(B.x)}" cy="${n(B.y)}" r="5"/>`;
