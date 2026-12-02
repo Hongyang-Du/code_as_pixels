@@ -66,8 +66,8 @@ img{display:block;max-width:100%}
 .tz-code.on,.tz-stage.on{box-shadow:0 0 0 3px var(--page),0 0 0 5px var(--ink)}
 .tz-code pre{position:absolute;inset:0;margin:0;padding:24px 28px;overflow:hidden;font:400 13px/1.7 var(--mono);letter-spacing:0;white-space:pre;color:var(--ink);opacity:var(--txt,1);-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent 98%);mask-image:linear-gradient(90deg,#000 80%,transparent 98%)}
 .tz-model{display:grid;min-width:0}
-.tz-model::before{content:"";grid-area:1/1;aspect-ratio:var(--arm,1);margin-bottom:70px;visibility:hidden}
-.tz-box{grid-area:1/1;align-self:center;min-width:0;opacity:var(--box,1)}
+.tz-model::before{content:"";grid-area:1/1;aspect-ratio:var(--arm,1);margin-top:76px;visibility:hidden}
+.tz-box{grid-area:1/1;align-self:stretch;display:flex;flex-direction:column;gap:16px;min-width:0;opacity:var(--box,1)}
 .tz-stage{position:relative;aspect-ratio:var(--ar,1);border-radius:28px;overflow:hidden;background:var(--band);transition:box-shadow .3s var(--ease)}
 .tz-stage img,.tz-stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
 #tzDraft{opacity:var(--draft,0);clip-path:inset(0 calc(100% - var(--wipe,0)*100%) 0 0)}
@@ -75,9 +75,9 @@ img{display:block;max-width:100%}
 #tzVeil{image-rendering:pixelated;opacity:var(--veil,0)}
 .tz-ring{position:absolute;left:var(--rx,50%);top:var(--ry,50%);width:var(--rd,30%);aspect-ratio:1;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.28),inset 0 0 0 1px rgba(0,0,0,.28);opacity:var(--ring,0);transform:translate(-50%,-50%) scale(calc(1.25 - .25*var(--ring,0)))}
 .tz-stage .bd{right:18px;bottom:18px;--bd:40px;--c:var(--blue);box-shadow:0 0 0 3px #fff;opacity:var(--ok,0);transform:scale(calc(.6 + .4*var(--ok,0)))}
-.tz-rail{position:relative;height:56px;margin-top:14px}
-.tz-rail svg{position:absolute;left:0;top:0;display:block;overflow:visible}
-.tz-rail .knob{opacity:var(--knob,0);transition:none}
+.tz-rail{position:relative;flex:none;height:60px}
+.tz-rail svg{position:absolute;left:0;top:2px;display:block;overflow:visible}
+.tz-rail .knob{top:2px;opacity:var(--knob,0);transition:none}
 .tz-lit{opacity:var(--txt,1)}
 .tz-cap{margin:0 0 18px;text-align:center}
 .tz-cap b{display:block;font:600 24px/1.17 var(--display);letter-spacing:-.01em}
