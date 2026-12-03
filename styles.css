@@ -493,6 +493,7 @@ dialog.film img{max-width:100vw;max-height:100vh;max-height:100dvh;object-fit:co
 }
 
 .fig-cap{margin:2px 0 0;padding-top:12px;border-top:1px solid var(--hair);font:400 15px/1.5 var(--text);color:var(--ink2);text-align:left;text-wrap:pretty}
+.fig-cap b{font-weight:600;color:var(--ink)}
 .flow-cap{margin-top:18px}
 .viewer-cap{max-width:58em;margin:4px auto 0;text-align:center;text-wrap:balance}
 body.studio-app .viewer-cap{display:none}
