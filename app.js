@@ -16,15 +16,19 @@ const state = {
   draft: null,
   view: "final", // final | draft | mask | heat
   strategy: "filmstrip",
+  ti2iUploadB64: "",
+  ti2iUploadName: "",
 };
 
 function isTi2i() {
+  if (state.live && !hasTree()) return state.task === "ti2i";
   return (state.tree && state.tree.task === "ti2i") || state.task === "ti2i";
 }
 
 function backboneLabel(bb) {
   const k = String(bb || "flux").toLowerCase();
   if (k === "qwen") return "Qwen-Image";
+  if (k === "longcat") return "LongCat-Image";
   if (k === "flux") return "FLUX.1-dev";
   if (k === "flux2") return "FLUX.2-dev";
   if (k === "sd35") return "SD3.5-M";
@@ -34,6 +38,7 @@ function backboneLabel(bb) {
 function backboneShort(bb) {
   const k = String(bb || "flux").toLowerCase();
   if (k === "qwen") return { text: "Qwen", cls: "bb-qwen" };
+  if (k === "longcat") return { text: "LongCat", cls: "bb-longcat" };
   if (k === "flux" || k === "flux2") return { text: "FLUX", cls: "bb-flux" };
   return { text: k.toUpperCase(), cls: "bb-other" };
 }
@@ -1057,7 +1062,10 @@ function selectBranch(bid, animate = true) {
   if (!state.tree || !state.tree.branches[bid]) return;
   const changed = bid !== state.selected;
   state.selected = bid;
-  if (changed) state.draft = null;
+  if (changed) {
+    state.draft = null;
+    if (state.tree.task === "ti2i") state.forkTarget = null;
+  }
   playTok++;
   view.playing = false;
   view.stop = null;
@@ -1111,24 +1119,39 @@ function renderHero() {
   const hasTi2i = state.cases.some((c) => (c.task || "t2i") === "ti2i");
   const seg = $("taskSeg");
   if (seg) {
-    seg.hidden = !(hasT2i && hasTi2i);
+    seg.hidden = !(state.live || (hasT2i && hasTi2i));
     for (const btn of seg.children) btn.setAttribute("aria-pressed", String(btn.dataset.task === state.task));
   }
 
   const taskCases = (hasT2i && hasTi2i) ? state.cases.filter((c) => (c.task || "t2i") === state.task) : state.cases;
   const bbs = new Set(taskCases.map((c) => String(c.backbone || "flux").toLowerCase()));
-  const multiBb = bbs.has("flux") && bbs.has("qwen");
+  const multiBb = bbs.size > 1;
   if (!multiBb && state.bbFilter !== "all") state.bbFilter = "all";
   const bbWrap = $("bbFilter");
   if (bbWrap) {
-    bbWrap.hidden = !multiBb;
-    if (multiBb) {
-      for (const btn of $("bbSeg").children) btn.setAttribute("aria-pressed", String(btn.dataset.bb === state.bbFilter));
+    bbWrap.hidden = state.live || !multiBb;
+    if (!bbWrap.hidden) {
+      for (const btn of $("bbSeg").children) {
+        const key = btn.dataset.bb;
+        btn.hidden = key !== "all" && !bbs.has(key);
+        btn.setAttribute("aria-pressed", String(key === state.bbFilter));
+      }
+    }
+  }
+
+  const liveBbWrap = $("liveBbWrap");
+  if (liveBbWrap) {
+    liveBbWrap.hidden = !state.live;
+    if (state.live) {
+      const curBb = String((state.config && state.config.backbone) || (tree && tree.backbone) || "flux").toLowerCase();
+      for (const btn of $("liveBbSeg").children) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.liveBb === curBb));
+      }
     }
   }
 
   const bbRank = (c) => {
-    const i = ["flux", "flux2", "qwen", "sd35"].indexOf(String(c.backbone || "flux").toLowerCase());
+    const i = ["flux", "flux2", "qwen", "longcat", "sd35"].indexOf(String(c.backbone || "flux").toLowerCase());
     return i < 0 ? 9 : i;
   };
   const shownCases = (state.bbFilter === "all"
@@ -1153,8 +1176,14 @@ function renderHero() {
     for (const btn of tray.children) btn.setAttribute("aria-pressed", String(btn.dataset.case === state.activeCase));
   }
 
-  $("composer").hidden = !state.live || ti2i;
-  if (state.live && !ti2i && hasTree() && tree.prompt && !$("promptInput").value) $("promptInput").value = tree.prompt;
+  $("composer").hidden = !state.live || state.task === "ti2i";
+  if ($("ti2iComposer")) $("ti2iComposer").hidden = !state.live || state.task !== "ti2i";
+  if (state.live && state.task !== "ti2i" && hasTree() && tree.task !== "ti2i" && tree.prompt && !$("promptInput").value) {
+    $("promptInput").value = tree.prompt;
+  }
+  if (state.live && state.task === "ti2i" && hasTree() && tree.task === "ti2i" && tree.prompt && $("ti2iInstrInput") && !$("ti2iInstrInput").value) {
+    $("ti2iInstrInput").value = tree.prompt;
+  }
   const canDemo = !IS_STATIC && !state.live && state.cases.length === 0;
   $("heroDemoBtn").hidden = !canDemo || hasTree();
   $("demoBtn").hidden = !canDemo || !hasTree();
@@ -1812,8 +1841,12 @@ function flowSpec(ex, task) {
   const es = Number(b.edit_step) || 0;
   const near = (want, skip) => fr.filter((f) => !skip.includes(f)).sort((a, c) => Math.abs(a.step - want) - Math.abs(c.step - want))[0];
   const mid = near(es, []);
-  const lo = mid && near(mid.step / 2, [mid]);
-  const hi = mid && near((Number(mid.step) + T) / 2, [mid, lo]);
+  // The previews on the way to it, from the blurriest one kept: the picture coming into focus is the first pass.
+  const before = mid ? fr.filter((f) => Number(f.step) < Number(mid.step)) : [];
+  const lo = before[0] || (mid && near(mid.step / 2, [mid]));
+  const hi = before.length > 1
+    ? before.slice(1).sort((a, c) => Math.abs(a.step - (Number(lo.step) + Number(mid.step)) / 2) - Math.abs(c.step - (Number(lo.step) + Number(mid.step)) / 2))[0]
+    : mid && near((Number(mid.step) + T) / 2, [mid, lo]);
   spec.picks = [lo, mid, hi].filter(Boolean).sort((a, c) => a.step - c.step).map((f) => ({ step: Number(f.step), src: tzUrl(ex, f.preview || f.full_preview, FRAME_W), picked: f === mid }));
   spec.rs = Number(b.reentry_step ?? b.edit_step) || 0;
   spec.first = tzUrl(ex, root.final_image || "", FRAME_W);
@@ -1848,12 +1881,16 @@ function buildFlow(task) {
   const ny = nt / 2 + 4;
   const yb = big ? 178 : 150;
   const R = big ? Math.round(Math.max(96, Math.min(124, W * 0.205))) : 84;
-  const xf = W - R - (big ? 62 : 46);
-  const th = big ? Math.round(Math.max(40, Math.min(60, (xf - nx) * 0.22 - 14))) : 44;
+  // Where the previews sit along the first pass, and a size for them at which a blurry one still reads as blurry.
+  const ts = big ? [0.1, 0.4, 0.7] : [0.12, 0.56];
+  const sp = ts[1] - ts[0];
+  const fgap = big ? 32 : 24;
+  const th = Math.round(Math.max(big ? 44 : 40, Math.min(big ? 88 : 64, (sp * (W - R - fgap - nx) - (big ? 16 : 12)) / (1 + sp / 2))));
+  const xf = W - R - fgap - th / 2;
   const ry = big ? 146 : 118;
   const end = { x: W - R - 10, y: ry };
   const op = big ? 148 : 116;
-  const y2 = big ? 292 : 236;
+  const y2 = (big ? 232 : 192) + th;
   const out = big ? { x: m + 22, y: y2 } : { x: m + 20, y: y2 + 132 + 32 };
   const code = big ? { x: out.x + op + 44, y: y2, w: W - out.x - op - 44, h: op } : { x: m + 20, y: y2, w: W - m - 20, h: 132 };
   const H = big ? y2 + op + 36 : out.y + op + 8;
@@ -1906,7 +1943,6 @@ function buildFlow(task) {
       const i = picks.findIndex((p) => p.picked);
       picks = i === picks.length - 1 ? [picks[0], picks[i]] : [picks[Math.max(0, i)], picks[picks.length - 1]];
     }
-    const ts = (big ? [0.2, 0.42, 0.64] : [0.22, 0.54]).slice(0, picks.length);
     const anchors = picks.map((p, i) => ({ ...p, t: ts[i] }));
     const path = `M${nx} ${ny}Q${nx} ${yb} ${xf} ${yb}`;
     rail(path);
@@ -1968,7 +2004,9 @@ function buildFlow(task) {
   const w3 = `M${out.x - 7} ${oy}H${m + 12}Q${m} ${oy} ${m} ${oy - 12}V${n(B.y + 12)}Q${m} ${n(B.y)} ${m + 12} ${n(B.y)}H${n(B.x - 14)}${head(B.x - 14, B.y, 1, 0)}`;
   rail(w3);
   lit(w3, "a-ai", t, 0.9);
-  note(s.back, B.x + (big ? 16 : 26), B.y - 36, t, "ai");
+  const bx = B.x + (big ? 16 : 26);
+  // A late fork on a narrow figure would push its label into the result.
+  note(s.back, task === "ti2i" ? bx : Math.max(m + 26, Math.min(bx, W - R - 10 - s.back.length * 8.2)), B.y - 36, t, "ai");
   t += 0.9;
   // Down again along a new path. It is a branch of the trajectory, not a step of the agent: it leaves the fork
   // along the first path's tangent and has no arrowhead.
@@ -1976,7 +2014,7 @@ function buildFlow(task) {
   const dl = Math.hypot(dir.x, dir.y) || 1;
   const ux = dir.x / dl;
   const uy = dir.y / dl;
-  end.y = Math.max(end.y, Math.min(yb, n(B.y + 16)));
+  end.y = Math.max(end.y, Math.min(yb, n(B.y + Math.max(4, Math.min(16, (yb - B.y) / 2)))));
   const reach = Math.max(8, Math.min(run * 0.3, uy > 0.01 ? ((end.y - B.y) * 0.9) / uy : run * 0.3));
   const again = `M${n(B.x)} ${n(B.y)}C${n(B.x + ux * reach)} ${n(B.y + uy * reach)} ${n(end.x - run * 0.45)} ${end.y} ${end.x} ${end.y}`;
   rail(again);
@@ -2527,18 +2565,35 @@ function stepLightbox(d) {
 /* ---------- Live controls ---------- */
 
 function renderControls() {
-  const showDock = state.live && !isTi2i();
+  const tree = state.tree;
+  const treeTi2i = Boolean(tree && tree.task === "ti2i");
+  const showDock = state.live && hasTree();
   $("dock").hidden = !showDock;
   $("stageBar").hidden = !state.busy;
+  if ($("ti2iStartBtn")) $("ti2iStartBtn").disabled = state.busy || !state.ti2iUploadB64;
+  if ($("ti2iRunBtn")) $("ti2iRunBtn").disabled = state.busy || !state.ti2iUploadB64;
   if (!showDock) return;
   const off = state.busy;
   const ft = state.forkTarget;
   $("genBaseBtn").disabled = off;
   $("aiBtn").disabled = off || !state.selected;
-  $("humanInstrInput").disabled = off || !ft;
-  $("humanInstrInput").placeholder = ft ? `Change something at step ${ft.step}` : "Pick a step on the tree";
-  $("previewDraftBtn").disabled = off || !ft;
-  $("forkDenoiseBtn").disabled = off || !ft;
+  if ($("advT2i")) $("advT2i").hidden = treeTi2i;
+  if ($("advTi2i")) $("advTi2i").hidden = !treeTi2i;
+  if (treeTi2i) {
+    const parentId = (ft && ft.branchId) || state.selected || (tree && tree.root_branch);
+    const pBranch = parentId && tree && tree.branches ? tree.branches[parentId] : null;
+    const pLabel = pBranch ? (pBranch.label || parentId) : "branch";
+    const canSteer = Boolean(pBranch);
+    $("humanInstrInput").disabled = off || !canSteer;
+    $("humanInstrInput").placeholder = canSteer ? `Steer from ${pLabel} with a custom prompt` : "Load an image to steer";
+    $("previewDraftBtn").disabled = off || !canSteer;
+    $("forkDenoiseBtn").disabled = off || !canSteer;
+  } else {
+    $("humanInstrInput").disabled = off || !ft;
+    $("humanInstrInput").placeholder = ft ? `Change something at step ${ft.step}` : "Pick a step on the tree";
+    $("previewDraftBtn").disabled = off || !ft;
+    $("forkDenoiseBtn").disabled = off || !ft;
+  }
   $("rerunCodeBtn").disabled = off;
 }
 
@@ -2807,7 +2862,65 @@ function bindUI() {
       const preferred = state.lastCaseByTask[nextTask];
       const target = list.find((c) => c.id === preferred) || list[0];
       if (target) switchCase(target.id);
-      else renderHero();
+      else {
+        renderHero();
+        renderControls();
+      }
+    });
+  }
+  if ($("liveBbSeg")) {
+    $("liveBbSeg").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-live-bb]");
+      if (!btn || state.busy || !state.live) return;
+      try {
+        applyPayload(await apiPost("/api/set-backbone", { backbone: btn.dataset.liveBb }));
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+  }
+  if ($("ti2iFileInput")) {
+    $("ti2iFileInput").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.ti2iUploadB64 = String(reader.result || "");
+        state.ti2iUploadName = file.name;
+        if ($("ti2iThumb")) {
+          $("ti2iThumb").src = state.ti2iUploadB64;
+          $("ti2iThumb").hidden = false;
+        }
+        if ($("ti2iUploadTxt")) $("ti2iUploadTxt").textContent = file.name.slice(0, 14);
+        renderControls();
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  const submitTi2iInit = async (autoRun) => {
+    if (!state.ti2iUploadB64) return showError("Please upload a source image first.");
+    const instr = $("ti2iInstrInput") ? $("ti2iInstrInput").value.trim() : "";
+    if (!instr) return showError("Please enter an edit instruction.");
+    try {
+      const res = await apiPost("/api/ti2i-init", {
+        image_b64: state.ti2iUploadB64,
+        instruction: instr,
+        seed: Number($("seedInput") ? $("seedInput").value || 42 : 42),
+        backbone: (state.config && state.config.backbone) || "qwen",
+        profile: "v2",
+        auto_run: autoRun,
+        rounds: 3,
+      });
+      applyPayload(res);
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+  if ($("ti2iStartBtn")) $("ti2iStartBtn").addEventListener("click", () => submitTi2iInit(false));
+  if ($("ti2iComposer")) {
+    $("ti2iComposer").addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitTi2iInit(true);
     });
   }
   if ($("bbSeg")) {
@@ -2869,13 +2982,48 @@ function bindUI() {
 
   $("aiBtn").addEventListener("click", async () => {
     try {
-      await apiPost("/api/ai-takeover", { branch_id: state.selected, strategy: state.strategy, rounds: 2 });
+      if (state.tree && state.tree.task === "ti2i") {
+        await apiPost("/api/ti2i-ai-takeover", { branch_id: state.selected || state.tree.root_branch, rounds: 3, profile: state.tree.profile || "v2" });
+      } else {
+        await apiPost("/api/ai-takeover", { branch_id: state.selected, strategy: state.strategy, rounds: 2 });
+      }
     } catch (e) {
       showError(e.message);
     }
   });
 
   $("previewDraftBtn").addEventListener("click", async () => {
+    const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
+    if (treeTi2i) {
+      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      if (!parentBranch) return;
+      try {
+        setProgress(true);
+        const res = await apiPost("/api/ti2i-human-draft", {
+          parent_branch: parentBranch,
+          instruction: $("humanInstrInput").value.trim(),
+          profile: state.tree.profile || "v2",
+        });
+        state.draft = res.draft;
+        const pBr = state.tree.branches[parentBranch];
+        state.forkTarget = { branchId: parentBranch, step: res.draft.edit_step, src: pBr ? mediaUrl(pBr.final_image, FULL_W) : "" };
+        if (res.draft.controls) {
+          if ($("advTi2iMode")) $("advTi2iMode").value = res.draft.controls.mode || "";
+          if ($("advTi2iRegion")) $("advTi2iRegion").value = res.draft.controls.region_mode || "";
+          if ($("advTi2iStart")) $("advTi2iStart").value = res.draft.controls.start_step ?? "";
+          if ($("advTi2iLam")) $("advTi2iLam").value = res.draft.controls.lam ?? "";
+          if ($("advTi2iCfg")) $("advTi2iCfg").value = res.draft.controls.tar_cfg ?? "";
+          if ($("advTi2iBeta")) $("advTi2iBeta").value = res.draft.controls.beta ?? "";
+        }
+        showStage(mediaUrl(res.draft.overlay_image || res.draft.draft_image, FULL_W));
+        renderEdit();
+      } catch (e) {
+        showError(e.message);
+      } finally {
+        setProgress(false);
+      }
+      return;
+    }
     const ft = state.forkTarget;
     if (!ft) return;
     try {
@@ -2905,6 +3053,30 @@ function bindUI() {
 
   $("steerForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
+    if (treeTi2i) {
+      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      if (!parentBranch) return;
+      try {
+        await apiPost("/api/ti2i-human-fork", {
+          parent_branch: parentBranch,
+          instruction: $("humanInstrInput").value.trim(),
+          draft_id: state.draft ? state.draft.id : null,
+          code: state.draft ? $("draftCodeEditor").value : null,
+          mode: $("advTi2iMode") ? ($("advTi2iMode").value || null) : null,
+          region_mode: $("advTi2iRegion") ? ($("advTi2iRegion").value || null) : null,
+          start_step: numOrNull("advTi2iStart"),
+          lam: numOrNull("advTi2iLam"),
+          tar_cfg: numOrNull("advTi2iCfg"),
+          beta: numOrNull("advTi2iBeta"),
+          profile: state.tree.profile || "v2",
+        });
+        state.draft = null;
+      } catch (err) {
+        showError(err.message);
+      }
+      return;
+    }
     const ft = state.forkTarget;
     if (!ft) return;
     try {
