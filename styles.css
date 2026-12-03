@@ -114,6 +114,8 @@ img{display:block;max-width:100%}
   .tz-main .tz-cap{margin-top:14px}
   .tz-stats{grid-column:2;grid-row:1;display:grid;padding:20px 24px}
   .tz-charts{align-content:space-between}
+  /* twelve rows in the height of the picture beside them */
+  .tc-row{min-height:23px}
 }
 @media (prefers-reduced-motion:reduce){.tc i{transition:none}}
 .bench-tip{position:fixed;z-index:60;left:0;top:0;padding:10px 14px;border-radius:14px;background:rgba(29,29,31,.94);color:#fff;font:400 15px/1.4 var(--text);text-align:left;white-space:nowrap;box-shadow:var(--lift);pointer-events:none;opacity:0;transition:opacity .15s var(--ease)}
@@ -244,6 +246,11 @@ img{display:block;max-width:100%}
 
 /* ---------- hero: the prompt is the headline ---------- */
 .hero{padding:92px var(--gut) 0;text-align:center}
+body.studio-app .hero{padding-top:80px}
+body.studio-app .hx{font-size:28px;line-height:1.2}
+body.studio-app .hx[data-len=l]{font-size:22px}
+body.studio-app .eyebrow{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);margin-bottom:6px}
+body.studio-app .viewer{margin-top:24px}
 .eyebrow{font:600 21px/1.24 var(--display);letter-spacing:-.01em;margin:0 0 12px}
 .hx{font:600 40px/1.1 var(--display);letter-spacing:-.012em;margin:0 auto;max-width:1050px;text-wrap:balance}
 .hx[data-len=l]{font-size:30px}
@@ -276,6 +283,9 @@ img{display:block;max-width:100%}
 .case .bb-tag.bb-other{background:var(--fill);color:var(--ink2)}
 .case:hover{background:var(--fill)}
 .case[aria-pressed=true]{background:var(--page);box-shadow:0 0 0 2px var(--ink)}
+.session-history{max-width:var(--wide);margin:0 auto 22px}
+.session-history summary{width:fit-content;margin:auto;padding:4px 8px;font:600 13px/1.4 var(--text);cursor:pointer}
+.session-history .cases{max-height:240px;overflow:auto;margin:8px 0 0;padding:4px}
 .composer{width:min(680px,100%);margin:32px auto 0}
 .ti2i-composer{width:min(760px,100%);gap:8px;padding-left:6px}
 .upload-pill{display:inline-flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 14px;border-radius:999px;background:var(--page);box-shadow:0 0 0 1px var(--hair);font:600 13px/1 var(--text);color:var(--ink);cursor:pointer;white-space:nowrap}
@@ -331,6 +341,7 @@ img{display:block;max-width:100%}
 .stage img.on{z-index:2;opacity:1;transition:opacity .24s linear}
 /* an edit's trip into noise, laid over the picture where the mask lets it through */
 .stage canvas{position:absolute;inset:0;z-index:3;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;opacity:0;pointer-events:none}
+.stage-status{position:fixed;z-index:30;bottom:20px;left:50%;width:max-content;max-width:calc(100% - 32px);padding:8px 12px;border-radius:12px;background:rgba(24,26,29,.92);color:#fff;font:500 13px/1.4 var(--text);transform:translateX(-50%);pointer-events:none}
 .stage-bar{position:absolute;z-index:3;left:24px;right:24px;bottom:24px;height:4px;border-radius:2px;background:rgba(120,120,128,.36);overflow:hidden}
 .stage-bar i{position:absolute;inset:0;border-radius:2px;background:#fff;transform-origin:left;transform:scaleX(var(--f,0));transition:transform .3s var(--ease)}
 .stage-bar.wait i{width:34%;transform:none;animation:wait 1.3s var(--ease) infinite}
