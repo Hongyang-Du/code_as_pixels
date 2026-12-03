@@ -2527,35 +2527,232 @@ function benchTop() {
   else requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("on")));
 }
 
-function benchTip(el, x, y) {
+// One radar a task, drawn from the same tables. One axis a score, as [column of the table, benchmark, which of its scores,
+// the lowest score it can give, the highest, a shorter name for a narrow screen]: the centre of an axis is the lowest score and the rim the highest, so no axis is
+// stretched to fit the models; with best set, the best score drawn on an axis sits at that share of the radius instead, a
+// little inside the rim. One outline a model, as [model, colour, drawn at first]: ours is filled, and a frozen model alone is dashed in the
+// colour of ours on it. A kind in place of a model stands for every model of that kind in the table, as one outline: on
+// each axis, the best score among them. With groups set the legend keeps the table's groups. The colours are checked pair by pair for readers with
+// and without colour vision deficiency; n is the neutral, for a model that is neither ours nor closed.
+const RADAR_HUE = { a: "#0071e3", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "#9c36b5", n: "#4f565e" };
+const RADAR = {
+  t2i: {
+    fig: "radarT2i", ticks: [20, 40, 60, 80],
+    axes: BENCH.t2i.cols.map(([name], c) => [c, name, "", 0, 100]),
+    groups: true,
+    series: [["qwen", "a", true], ["qwen0", "a", true], ["flux", "b", true], ["flux0", "b", true], ["longcat0", "n", true], ["gpt", "c", false], ["nano", "d", false]],
+  },
+  ti2i: {
+    fig: "radarTi2i",
+    axes: [[1, "GEditBench v2", "wins, %", 0, 100, "GEdit v2"], [2, "RISEBench++", "accuracy, %", 0, 100, "RISE++"], [3, "RISEBench++", "score", 0, 100, "RISE++"],
+      [4, "ImgEdit-Bench", "macro", 1, 5, "ImgEdit"], [5, "ImgEdit-Bench", "micro", 1, 5, "ImgEdit"], [6, "GEdit-Bench v1", "semantic", 0, 10, "GEdit v1"],
+      [7, "GEdit-Bench v1", "quality", 0, 10, "GEdit v1"], [8, "GEdit-Bench v1", "overall", 0, 10, "GEdit v1"]],
+    best: 0.9,
+    series: [["lcat", "b", true], ["code", "n", true], ["tuned", "e", true], ["free", "c", true], ["nanov1", "d", true]],
+  },
+};
+// The kinds drawn as one outline, as [name in the legend, name beside the model that leads an axis].
+const RADAR_FAMILY = { tuned: ["Fine-tuned editors (best of 5 on each axis)", "Fine-tuned editors"], free: ["Training-free samplers (best of 4 on each axis)", "Training-free samplers"] };
+// Drawn in this order, so ours lies on top.
+const RADAR_Z = { open: 0, free: 0, tuned: 1, closed: 2, code: 3, ours: 4 };
+const RADAR_RINGS = 5;
+const radar = { off: {}, w: {}, ctx: null };
+
+function radarWidth(text, font) {
+  radar.ctx = radar.ctx || document.createElement("canvas").getContext("2d");
+  radar.ctx.font = font;
+  return radar.ctx.measureText(text).width;
+}
+
+const radarOf = (id) => (BENCH_MODELS[id] ? BENCH_MODELS[id][1] : id);
+const radarKind = (id) => (radarOf(id) === "ours" ? "ours" : Object.values(BENCH_BASE).includes(id) ? "dash" : "");
+const radarName = (id) => (BENCH_MODELS[id] ? BENCH_MODELS[id][0] : RADAR_FAMILY[id][0]);
+// The model an outline stands at on one column of the table: itself, or the best of its kind.
+function radarLead(key, id, c) {
+  const v = BENCH[key].v;
+  if (v[id]) return id;
+  return BENCH[key].rows.flatMap((g) => g[1]).filter((m) => BENCH_MODELS[m][1] === id).reduce((a, m) => (v[m][c] > v[a][c] ? m : a));
+}
+const radarVal = (key, id, c) => BENCH[key].v[radarLead(key, id, c)][c];
+
+function buildRadar(key, force) {
+  const cfg = RADAR[key];
+  const t = BENCH[key];
+  const box = $(cfg.fig);
+  const W = Math.floor(box.clientWidth);
+  if (!W || (!force && radar.w[key] === W)) return;
+  radar.w[key] = W;
+  const n = cfg.axes.length;
+  const ang = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
+  const small = W < 440;
+  const size = small ? 12 : 15;
+  const [lh, gap] = [size * 1.3, small ? 8 : 12];
+  const fam = getComputedStyle(box).fontFamily;
+  // The radius is what the labels beside the chart leave of the width.
+  let R = 160;
+  const names = cfg.axes.map((a) => (small && a[5]) || a[1]);
+  cfg.axes.forEach(([, , sub], i) => {
+    const w = Math.max(radarWidth(names[i], `600 ${size}px ${fam}`), sub ? radarWidth(sub, `400 ${size - 2}px ${fam}`) : 0);
+    const c = Math.abs(Math.cos(ang(i)));
+    if (c > 0.3) R = Math.min(R, (W / 2 - w - 2) / c - gap);
+  });
+  R = Math.max(44, Math.floor(R));
+  // Room for a label of two lines above and below, in both charts, so they sit level.
+  const pad = gap + 2 * lh + 2;
+  const [H, cx, cy] = [Math.ceil(2 * (R + pad)), W / 2, pad + R];
+  const at = (i, f) => [cx + R * f * Math.cos(ang(i)), cy + R * f * Math.sin(ang(i))];
+  const xy = (p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+  const shown = cfg.series.filter(([id]) => !radar.off[key].has(id));
+  const rim = cfg.axes.map(([c, , , lo, hi]) => (cfg.best ? lo + (Math.max(...cfg.series.map(([id]) => radarVal(key, id, c))) - lo) / cfg.best : hi));
+  const frac = (id, i) => {
+    const [c, , , lo] = cfg.axes[i];
+    return (radarVal(key, id, c) - lo) / (rim[i] - lo);
+  };
+
+  const rings = Array.from({ length: RADAR_RINGS }, (_, k) => `<circle class="rd-ring${k === RADAR_RINGS - 1 ? " out" : ""}" cx="${cx}" cy="${cy}" r="${((R * (k + 1)) / RADAR_RINGS).toFixed(1)}"/>`).join("");
+  const spokes = cfg.axes.map((_, i) => `<path class="rd-spoke" d="M${xy([cx, cy])}L${xy(at(i, 1))}"/>`).join("");
+  // The rings are numbered between the last axis and the first, clear of both.
+  const mid = ang(0) - Math.PI / n;
+  const ticks = (cfg.ticks || []).map((v) => `<text class="rd-tick" text-anchor="middle" x="${(cx + ((R * v) / 100) * Math.cos(mid)).toFixed(1)}" y="${(cy + ((R * v) / 100) * Math.sin(mid) + 4).toFixed(1)}">${v}</text>`).join("");
+  const order = [...shown].sort((a, b) => RADAR_Z[radarOf(a[0])] - RADAR_Z[radarOf(b[0])]);
+  const shapes = order.map(([id, hue]) => {
+    const pts = cfg.axes.map((_, i) => at(i, frac(id, i)));
+    const kind = radarKind(id);
+    const dots = kind === "ours" ? pts.map((p) => `<circle class="rd-v" data-id="${id}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3"/>`).join("") : "";
+    return `<g style="--c:${RADAR_HUE[hue]}"><path class="rd-s ${kind}" data-id="${id}" d="M${pts.map(xy).join("L")}Z"/>${dots}</g>`;
+  }).join("");
+  const far = W + H;
+  const axes = cfg.axes.map(([, , sub], i) => {
+    const [c, sn] = [Math.cos(ang(i)), Math.sin(ang(i))];
+    const [x, y] = [cx + (R + gap) * c, cy + (R + gap) * sn];
+    const anchor = Math.abs(c) < 0.3 ? "middle" : c > 0 ? "start" : "end";
+    const lines = sub ? 2 : 1;
+    const y0 = sn > 0.3 ? y + size * 0.8 : sn < -0.3 ? y - 3 - (lines - 1) * lh : y + size * 0.35 - ((lines - 1) * lh) / 2;
+    const label = `<text class="rd-lab" text-anchor="${anchor}" font-size="${size}" x="${x.toFixed(1)}" y="${y0.toFixed(1)}">${escapeHtml(names[i])}${sub ? `<tspan class="u" x="${x.toFixed(1)}" dy="${lh.toFixed(1)}">${escapeHtml(sub)}</tspan>` : ""}</text>`;
+    const [a0, a1] = [ang(i) - Math.PI / n, ang(i) + Math.PI / n];
+    const hit = `<path class="rd-hit" d="M${xy([cx, cy])}L${xy([cx + far * Math.cos(a0), cy + far * Math.sin(a0)])}A${far} ${far} 0 0 1 ${xy([cx + far * Math.cos(a1), cy + far * Math.sin(a1)])}Z"/>`;
+    const dots = order.map(([id, hue]) => {
+      const p = at(i, frac(id, i));
+      return `<circle class="rd-dot ${radarKind(id)}" style="--c:${RADAR_HUE[hue]}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.5"/>`;
+    }).join("");
+    return `<g class="rd-ax" tabindex="0" data-tip="rd:${key}:${i}">${hit}<path class="rd-hot" d="M${xy([cx, cy])}L${xy(at(i, 1))}"/>${label}${dots}</g>`;
+  }).join("");
+  box.innerHTML = `<svg class="rd-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${key === "t2i" ? "Text-to-image" : "Image-editing"} scores, one axis a benchmark">`
+    + `${rings}${spokes}<g class="rd-shapes" style="transform-origin:${cx}px ${cy}px">${shapes}</g>${ticks}${axes}</svg>`;
+
+  box.querySelectorAll(".rd-ax").forEach((el, i) => {
+    const [c, name, sub] = cfg.axes[i];
+    const d = t.cols[c][1];
+    const rows = [...shown].sort((a, b) => radarVal(key, b[0], c) - radarVal(key, a[0], c)).map(([id, hue]) => {
+      const lead = radarLead(key, id, c);
+      return [benchNum(t.v[lead][c], d), lead === id ? radarName(id) : `${RADAR_FAMILY[id][1]} (${BENCH_MODELS[lead][0]})`, RADAR_HUE[hue], radarKind(id) === "dash"];
+    });
+    const title = sub ? `${name}, ${sub}` : name;
+    bench.tips.set(el, [["", title], ...rows]);
+    el.setAttribute("aria-label", `${title}: ${rows.map(([v, model]) => `${model} ${v}`).join(", ")}`);
+  });
+}
+
+function radarKeys(key) {
+  const cfg = RADAR[key];
+  const chip = ([id, hue]) => `<button type="button" class="rd-key" data-rd="${key}:${id}" aria-pressed="${!radar.off[key].has(id)}" style="--c:${RADAR_HUE[hue]}">`
+    + `<svg viewBox="0 0 24 10" aria-hidden="true"><path class="${radarKind(id)}" d="M2 5H22"/></svg>${escapeHtml(radarName(id))}</button>`;
+  const row = ([label, ids]) => `<div class="rd-row">${label ? `<span>${escapeHtml(label)}</span>` : ""}${ids.map((id) => chip(cfg.series.find((x) => x[0] === id))).join("")}</div>`;
+  $(`${cfg.fig}Keys`).innerHTML = cfg.groups ? BENCH[key].rows.map(row).join("") : cfg.series.map(chip).join("");
+}
+
+// A model in the legend, pointed at: its outline stands out from the rest.
+function radarHot(btn) {
+  for (const svg of document.querySelectorAll(".rd-svg")) {
+    svg.classList.remove("dim");
+    for (const el of svg.querySelectorAll(".hot")) el.classList.remove("hot");
+  }
+  if (!btn || btn.getAttribute("aria-pressed") !== "true") return;
+  const [key, id] = btn.dataset.rd.split(":");
+  const svg = $(RADAR[key].fig).querySelector(".rd-svg");
+  if (!svg) return;
+  svg.classList.add("dim");
+  for (const el of svg.querySelectorAll(`[data-id="${id}"]`)) el.classList.add("hot");
+}
+
+function initRadar() {
+  const grid = $("rdGrid");
+  for (const key of Object.keys(RADAR)) {
+    radar.off[key] = new Set(RADAR[key].series.filter((x) => !x[2]).map((x) => x[0]));
+    radarKeys(key);
+    new ResizeObserver(() => buildRadar(key)).observe($(RADAR[key].fig));
+  }
+  grid.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-rd]");
+    if (!btn) return;
+    const [key, id] = btn.dataset.rd.split(":");
+    const off = radar.off[key];
+    if (!off.has(id) && off.size === RADAR[key].series.length - 1) return;
+    if (!off.delete(id)) off.add(id);
+    btn.setAttribute("aria-pressed", String(!off.has(id)));
+    buildRadar(key, true);
+    radarHot(btn);
+  });
+  grid.addEventListener("pointerover", (e) => radarHot(e.target.closest("[data-rd]")));
+  grid.addEventListener("focusin", (e) => radarHot(e.target.closest("[data-rd]")));
+  grid.addEventListener("focusout", () => radarHot(null));
+  if (REDUCED) return grid.classList.add("on");
+  const io = new IntersectionObserver((entries) => {
+    if (!entries.some((x) => x.isIntersecting)) return;
+    grid.classList.add("on");
+    io.disconnect();
+  }, { threshold: 0.25 });
+  io.observe(grid);
+}
+
+// The tip sits up and to the right of the point, or on the side given: on a radar, away from the centre, clear of the outlines.
+function benchTip(el, x, y, left = false, below = false) {
   const tip = $("benchTip");
   const lines = el && bench.tips.get(el);
   if (!lines) return tip.classList.remove("on");
   tip.textContent = "";
-  for (const [v, label] of lines) {
+  for (const [v, label, color, hollow] of lines) {
     const p = document.createElement("div");
+    if (v === "") {
+      p.className = "bench-tip-h";
+      p.textContent = label;
+      tip.append(p);
+      continue;
+    }
+    if (color) {
+      const i = document.createElement("i");
+      i.style.cssText = hollow ? `box-shadow:inset 0 0 0 2px ${color}` : `background:${color}`;
+      p.append(i);
+    }
     const b = document.createElement("b");
     b.textContent = v;
     p.append(b, document.createTextNode(label));
     tip.append(p);
   }
   const r = tip.getBoundingClientRect();
-  tip.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x + 14))}px`;
-  tip.style.top = `${Math.max(8, y - r.height - 12)}px`;
+  tip.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, left ? x - r.width - 14 : x + 14))}px`;
+  tip.style.top = `${Math.max(8, Math.min(window.innerHeight - r.height - 8, below ? y + 16 : y - r.height - 12))}px`;
   tip.classList.add("on");
 }
 
 function initBench() {
   const box = $("tzStats");
-  box.addEventListener("pointermove", (e) => benchTip(e.target.closest("[data-tip]"), e.clientX, e.clientY));
-  box.addEventListener("pointerleave", () => benchTip(null));
-  box.addEventListener("focusin", (e) => {
-    const el = e.target.closest("[data-tip]");
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    benchTip(el, r.left + r.width / 2, r.top);
-  });
-  box.addEventListener("focusout", () => benchTip(null));
+  for (const el of [box, $("rdGrid")]) {
+    el.addEventListener("pointermove", (e) => {
+      const svg = e.target.closest(".rd-svg");
+      const r = svg && svg.getBoundingClientRect();
+      benchTip(e.target.closest("[data-tip]"), e.clientX, e.clientY, r && e.clientX < r.left + r.width / 2, r && e.clientY > r.top + r.height / 2);
+    });
+    el.addEventListener("pointerleave", () => benchTip(null));
+    el.addEventListener("focusin", (e) => {
+      const tipped = e.target.closest("[data-tip]");
+      if (!tipped) return;
+      const r = (tipped.querySelector(".rd-lab") || tipped).getBoundingClientRect();
+      benchTip(tipped, r.left + r.width / 2, r.top);
+    });
+    el.addEventListener("focusout", () => benchTip(null));
+  }
+  initRadar();
   box.addEventListener("click", (e) => {
     const b = e.target.closest("[data-top]");
     if (b) benchTopModel(b.dataset.top);
