@@ -59,11 +59,13 @@
         </div>
       </div>
       <p class="tz-cap tz-cm"><b id="tzModel">Flow model</b><span>frozen</span></p>
+      <p class="fig-cap tz-desc">On the left, a coding agent checks the image and writes Python to edit pixels; on the right, a frozen generator denoises the edit so it looks natural. The demo switches between removing an extra sheep during generation and turning a bear lamp into glass.</p>
       <i class="tz-token" id="tzToken" aria-hidden="true"><img id="tzTokImg" alt=""><svg viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
     </div>
     <div class="tz-res">
       <div class="tz-stats" id="tzStats"></div>
       <p class="tz-cap tz-cr"><b>Results</b><span>on public benchmarks</span></p>
+      <p class="fig-cap tz-res-desc">In text-to-image, grey bars show a frozen model alone and blue bars add Code as Pixels with no training. In image editing, GEditBench v2 Elo bars extend from the 1000 average, and frozen generators with Code as Pixels beat models trained for editing.</p>
     </div>
     </div>
     <div class="bench-tip" id="benchTip" role="status"></div>
@@ -74,11 +76,13 @@
       <h2 class="flow-h">Text to image</h2>
       <p class="flow-ask" id="flowAskT2i"></p>
       <div class="flow-fig" id="flowT2i"></div>
+      <p class="fig-cap flow-cap">From noise at top left, the grey curve runs a first pass toward clean images along the dotted line. The agent picks an early step, edits its pixels in Python below, and rewinds the changed area so the blue branch finishes the corrected image.</p>
     </div>
     <div class="flow-col" id="ti2i" hidden>
       <h2 class="flow-h">Image editing</h2>
       <p class="flow-ask" id="flowAskTi2i"></p>
       <div class="flow-fig" id="flowTi2i"></div>
+      <p class="fig-cap flow-cap">The input photo already sits on the dotted clean-image line, so editing skips the first pass. The agent edits the photo in Python below and sends the changed area partway into noise, where a frozen generator denoises the blue branch so lighting and detail look real.</p>
     </div>
   </section>
 
@@ -96,7 +100,7 @@
       <div class="mix-ends"><span>Redraws the draft</span><span>Keeps the photo</span></div>
       <div class="mix-dial" id="mixDial"><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
       <div class="mix-cards" id="mixCards"></div>
-      <p class="mix-note">Left, the photo. Right, the final result.</p>
+      <p class="fig-cap mix-note">Each card shows the original photo on the left and the finished edit on the right, pinned on the dial at the <i>λ</i> picked by the agent. Low <i>λ</i> near SDEdit redraws shapes and materials, while high <i>λ</i> near FlowEdit keeps fine photo details.</p>
     </div>
   </section>
 
@@ -285,6 +289,7 @@
     </div>
 
     <p class="tile vw-none">Pick an edit on the tree to see its code</p>
+    <p class="fig-cap viewer-cap">In the tree, denoising runs left to right: grey shows the unedited base pass, blue shows AI code edits, and dark branches show human edits. Click any node to play its steps, drag the before-and-after slider, or read the Python code that made the edit.</p>
   </section>
 
 
