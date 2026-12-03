@@ -111,7 +111,18 @@
 
   <section class="bench wrap" id="bench" hidden>
     <h2 class="hl-head">Benchmarks</h2>
-    <p class="lede">Bold, the best. Underlined, the second.</p>
+    <div class="rd-grid" id="rdGrid">
+      <figure class="rd">
+        <figcaption><h3>Text to image</h3></figcaption>
+        <div class="rd-plot" id="radarT2i"></div>
+        <div class="rd-keys" id="radarT2iKeys" role="group" aria-label="Models drawn"></div>
+      </figure>
+      <figure class="rd">
+        <figcaption><h3>Image editing</h3></figcaption>
+        <div class="rd-plot" id="radarTi2i"></div>
+        <div class="rd-keys" id="radarTi2iKeys" role="group" aria-label="Models drawn"></div>
+      </figure>
+    </div>
     <div class="bench-block">
       <h3 class="bench-h">Text to image</h3>
       <div class="bt-scroll" id="benchT2i"></div>
