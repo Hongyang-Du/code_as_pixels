@@ -1,6 +1,6 @@
 <div align="center">
 
-# Code as Pixels: Language Model Code for Better Image Diffusion
+# Code as Pixels: Language Model Programs for Better Image Diffusion
 
 <p>
   <a href="https://hongyang-du.github.io/">Hongyang Du</a><sup>1,2*</sup>,
@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://hongyang-du.github.io/code_as_pixels/">
-    <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Blog"/>
+    <img src="https://img.shields.io/badge/Project%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Project Blog"/>
   </a>
   <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
   <a href="LICENSE">
@@ -37,12 +37,12 @@
 </p>
 
 <a href="https://hongyang-du.github.io/code_as_pixels/">
-  <img src="assets/pipeline.png" alt="Code as Pixels overview: Text-to-Image rewind and Image Editing flow rendering" width="920"/>
+  <img src="assets/teaser.gif" alt="Code as Pixels teaser: coding agent writes Python to steer frozen FLUX.1-dev and Qwen-Image alongside benchmark results" width="960"/>
 </a>
 
 <p>
   <sub>
-    Explore interactive animations, the live <code>λ</code> sampler dial, and 24 full trajectories on the <a href="https://hongyang-du.github.io/code_as_pixels/"><strong>Project Blog</strong></a>.
+    Explore interactive trajectories, live <code>λ</code> sampler controls, and full benchmark charts on the <a href="https://hongyang-du.github.io/code_as_pixels/"><strong>Project Blog</strong></a>.
   </sub>
 </p>
 
@@ -65,10 +65,6 @@
 ## Interactive Trajectory Studio (`code-as-pixels studio`)
 
 Run our local interactive visualizer for **both T2I and TI2I**: switch tasks and backbones (`flux` / `qwen` / `longcat`) live, upload source images, watch AI branches grow, steer any step or branch with your own prompt & editable Python code, scrub the before/after curtain, and export standalone offline HTML.
-
-<p align="center">
-  <img src="assets/studio.png" alt="Interactive Trajectory Studio showing AI and human-steered branches, before/after curtain, and Python code inspector" width="900"/>
-</p>
 
 ```bash
 # 1. Zero-GPU interactive dual-task demo (includes both T2I and TI2I branching trees)
