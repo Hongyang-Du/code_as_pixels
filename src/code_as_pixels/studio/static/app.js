@@ -1839,13 +1839,14 @@ function flowSpec(ex, task) {
   const es = Number(b.edit_step) || 0;
   const near = (want, skip) => fr.filter((f) => !skip.includes(f)).sort((a, c) => Math.abs(a.step - want) - Math.abs(c.step - want))[0];
   const mid = near(es, []);
-  // The previews on the way to it, from the blurriest one kept: the picture coming into focus is the first pass.
+  // The previews on the way to it, from the earliest one kept. Each is drawn under the noise still left at its step,
+  // put on by hand: heavy, then lighter, then none on the one the model looked at.
   const before = mid ? fr.filter((f) => Number(f.step) < Number(mid.step)) : [];
   const lo = before[0] || (mid && near(mid.step / 2, [mid]));
   const hi = before.length > 1
     ? before.slice(1).sort((a, c) => Math.abs(a.step - (Number(lo.step) + Number(mid.step)) / 2) - Math.abs(c.step - (Number(lo.step) + Number(mid.step)) / 2))[0]
     : mid && near((Number(mid.step) + T) / 2, [mid, lo]);
-  spec.picks = [lo, mid, hi].filter(Boolean).sort((a, c) => a.step - c.step).map((f) => ({ step: Number(f.step), src: tzUrl(ex, f.preview || f.full_preview, FRAME_W), picked: f === mid }));
+  spec.picks = [lo, mid, hi].filter(Boolean).sort((a, c) => a.step - c.step).map((f) => ({ step: Number(f.step), src: tzUrl(ex, f.preview || f.full_preview, FRAME_W), picked: f === mid, noise: mid && f.step < mid.step ? 0.85 * (1 - f.step / mid.step) : 0 }));
   spec.rs = Number(b.reentry_step ?? b.edit_step) || 0;
   spec.first = tzUrl(ex, root.final_image || "", FRAME_W);
   spec.back = `Rewind to step ${spec.rs}`;
@@ -1879,16 +1880,12 @@ function buildFlow(task) {
   const ny = nt / 2 + 4;
   const yb = big ? 178 : 150;
   const R = big ? Math.round(Math.max(96, Math.min(124, W * 0.205))) : 84;
-  // Where the previews sit along the first pass, and a size for them at which a blurry one still reads as blurry.
-  const ts = big ? [0.1, 0.4, 0.7] : [0.12, 0.56];
-  const sp = ts[1] - ts[0];
-  const fgap = big ? 32 : 24;
-  const th = Math.round(Math.max(big ? 44 : 40, Math.min(big ? 88 : 64, (sp * (W - R - fgap - nx) - (big ? 16 : 12)) / (1 + sp / 2))));
-  const xf = W - R - fgap - th / 2;
+  const xf = W - R - (big ? 62 : 46);
+  const th = big ? Math.round(Math.max(40, Math.min(60, (xf - nx) * 0.22 - 14))) : 44;
   const ry = big ? 146 : 118;
   const end = { x: W - R - 10, y: ry };
   const op = big ? 148 : 116;
-  const y2 = (big ? 232 : 192) + th;
+  const y2 = big ? 292 : 236;
   const out = big ? { x: m + 22, y: y2 } : { x: m + 20, y: y2 + 132 + 32 };
   const code = big ? { x: out.x + op + 44, y: y2, w: W - out.x - op - 44, h: op } : { x: m + 20, y: y2, w: W - m - 20, h: 132 };
   const H = big ? y2 + op + 36 : out.y + op + 8;
@@ -1941,6 +1938,7 @@ function buildFlow(task) {
       const i = picks.findIndex((p) => p.picked);
       picks = i === picks.length - 1 ? [picks[0], picks[i]] : [picks[Math.max(0, i)], picks[picks.length - 1]];
     }
+    const ts = (big ? [0.2, 0.42, 0.64] : [0.22, 0.54]).slice(0, picks.length);
     const anchors = picks.map((p, i) => ({ ...p, t: ts[i] }));
     const path = `M${nx} ${ny}Q${nx} ${yb} ${xf} ${yb}`;
     rail(path);
@@ -1951,6 +1949,7 @@ function buildFlow(task) {
       svg += `<path class="flow-ray" d="M${n(p.x)} ${n(p.y)}L${n(p.land)} ${yb}" style="--at:${ta}"/>`;
       dots += `<circle class="dot a-base on" cx="${n(p.x)}" cy="${n(p.y)}" r="4"/><circle class="flow-land" cx="${n(p.land)}" cy="${yb}" r="2.5"/>`;
       pic(a.src, p.land - th / 2, yb + 8, th, ta, a.picked ? "picked" : "");
+      if (a.noise) html += `<img class="flow-pic flow-nz" src="${s.noise}" alt="" style="${box(p.land - th / 2, yb + 8, th, th)};--at:${ta};--nz:${n(a.noise * 100) / 100}">`;
       if (a.picked) seen = { x: p.land, y: yb + 8 + th + 10 };
     }
     const tf = n(t + 1.6);
