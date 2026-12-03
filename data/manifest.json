@@ -38,13 +38,13 @@
       "thumb": "./data/cases/case04_cookie_bears_cars/thumb.webp"
     },
     {
-      "id": "case05_adaptive_trucks_toys",
+      "id": "case05_flux_bowls_pomegranates",
       "task": "t2i",
       "category": "",
-      "prompt": "four trumpets and two brown trucks and four toys",
+      "prompt": "four turquoise ceramic bowls to the left of three red pomegranates on a marble counter",
       "backbone": "flux",
-      "n_branches": 3,
-      "thumb": "./data/cases/case05_adaptive_trucks_toys/thumb.webp"
+      "n_branches": 2,
+      "thumb": "./data/cases/case05_flux_bowls_pomegranates/thumb.webp"
     },
     {
       "id": "case06_branch3_four_pink_elephants",
@@ -155,13 +155,13 @@
       "thumb": "./data/cases/ti2i_05_bg_forest/thumb.webp"
     },
     {
-      "id": "ti2i_06_pink_elephant",
+      "id": "ti2i_06_flux_skyblue_bed",
       "task": "ti2i",
       "category": "color_alter",
-      "prompt": "Change the color of the elephant to pink",
+      "prompt": "Change the bed sheet color to sky blue.",
       "backbone": "flux",
       "n_branches": 2,
-      "thumb": "./data/cases/ti2i_06_pink_elephant/thumb.webp"
+      "thumb": "./data/cases/ti2i_06_flux_skyblue_bed/thumb.webp"
     },
     {
       "id": "ti2i_07_flux_erase_stop_sign",
@@ -173,13 +173,13 @@
       "thumb": "./data/cases/ti2i_07_flux_erase_stop_sign/thumb.webp"
     },
     {
-      "id": "ti2i_08_qwen_american_comic",
+      "id": "ti2i_08_qwen_snow_traveler",
       "task": "ti2i",
-      "category": "style_change",
-      "prompt": "Turn the image into an American comic style.",
+      "category": "subject-add",
+      "prompt": "Add a traveler walking towards the wooden cabin, leaving a trail of footprints in the snow behind them.",
       "backbone": "qwen",
       "n_branches": 4,
-      "thumb": "./data/cases/ti2i_08_qwen_american_comic/thumb.webp"
+      "thumb": "./data/cases/ti2i_08_qwen_snow_traveler/thumb.webp"
     },
     {
       "id": "ti2i_09_qwen_delete_laptop",
@@ -200,13 +200,13 @@
       "thumb": "./data/cases/ti2i_10_qwen_balloon_plane/thumb.webp"
     },
     {
-      "id": "ti2i_11_flux_impressionist_blossom",
+      "id": "ti2i_11_flux_autumn_avenue",
       "task": "ti2i",
-      "category": "style_change",
-      "prompt": "Modify it into an Impressionist oil painting.",
+      "category": "tone_transfer",
+      "prompt": "Change the season to autumn with orange leaves.",
       "backbone": "flux",
-      "n_branches": 2,
-      "thumb": "./data/cases/ti2i_11_flux_impressionist_blossom/thumb.webp"
+      "n_branches": 3,
+      "thumb": "./data/cases/ti2i_11_flux_autumn_avenue/thumb.webp"
     },
     {
       "id": "ti2i_12_qwen_edinburgh_poster",
@@ -216,6 +216,60 @@
       "backbone": "qwen",
       "n_branches": 2,
       "thumb": "./data/cases/ti2i_12_qwen_edinburgh_poster/thumb.webp"
+    },
+    {
+      "id": "ti2i_13_longcat_marble_statue",
+      "task": "ti2i",
+      "category": "material_alter",
+      "prompt": "Transform the woman into a figure made entirely of marble.",
+      "backbone": "longcat",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_13_longcat_marble_statue/thumb.webp"
+    },
+    {
+      "id": "ti2i_14_longcat_colorize_building",
+      "task": "ti2i",
+      "category": "line2image",
+      "prompt": "Colorize this line drawing with a crisp white for the building itself and a vibrant orange for the curved walkway. Use hues of blue for the ocean, while the sky should be a gentle pastel shade. Complete the rest of the scene with colors that enhance the tranquil setting.",
+      "backbone": "longcat",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_14_longcat_colorize_building/thumb.webp"
+    },
+    {
+      "id": "ti2i_15_longcat_pop_art",
+      "task": "ti2i",
+      "category": "style_change",
+      "prompt": "Change it to a Pop Art style.",
+      "backbone": "longcat",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_15_longcat_pop_art/thumb.webp"
+    },
+    {
+      "id": "ti2i_16_longcat_redwood_snow",
+      "task": "ti2i",
+      "category": "tone_transfer",
+      "prompt": "Change the weather to snow.",
+      "backbone": "longcat",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_16_longcat_redwood_snow/thumb.webp"
+    },
+    {
+      "id": "ti2i_17_longcat_empty_corridor",
+      "task": "ti2i",
+      "category": "subject-remove",
+      "prompt": "Remove all the people.",
+      "backbone": "longcat",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_17_longcat_empty_corridor/thumb.webp"
+    },
+    {
+      "id": "ti2i_18_longcat_pie_to_bar",
+      "task": "ti2i",
+      "category": "chart_editing",
+      "prompt": "Convert the pie chart to a bar chart, sorted in ascending order.",
+      "backbone": "longcat",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_18_longcat_pie_to_bar/thumb.webp"
     }
   ]
 }
