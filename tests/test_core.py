@@ -197,11 +197,27 @@ def test_budget_codex_audit_and_cli_parser():
     bad_lines = [json.dumps({"type": "item.completed", "item": {"type": "command_execution"}})]
     assert len(audit_codex_events(bad_lines)) == 1
 
-    # Backbone resolution & CLI parser
+    # Backbone resolution & CLI parser (flux, qwen, longcat)
     assert resolve_model_source("flux") == DEFAULT_MODEL_REPOS["flux"]
     assert resolve_model_source("qwen", "/custom/qwen") == "/custom/qwen"
+    assert resolve_model_source("longcat") == "meituan-longcat/LongCat-Image"
+
+    t2i_lc = T2IConfig(backbone="longcat")
+    assert t2i_lc.resolved_geometry() == (1024, 1024, 50, 4.5)
+
+    # Guardrails with flowedit_fresh preserved on qwen & longcat
+    q_fe = clamp_ti2i_config({"mode": "flowedit_fresh", "start_step": 30, "tar_cfg": 4.2}, backbone="qwen", profile="v2")
+    assert q_fe["mode"] == "flowedit_fresh" and q_fe["start_step"] == 18
+    lc_fe = clamp_ti2i_config({"mode": "flowedit_fresh", "start_step": 32, "tar_cfg": 4.5}, backbone="longcat", profile="v2")
+    assert lc_fe["mode"] == "flowedit_fresh" and lc_fe["start_step"] == 23
+    lc_ul = clamp_ti2i_config({"mode": "unified_lambda", "start_step": 30, "lam": 0.6, "beta": 0.0}, backbone="longcat", profile="v1")
+    assert lc_ul["start_step"] == 21 and lc_ul["lam"] == 0.25
+    assert "LongCat-Image" in build_plan_prompt("make it sunset", (512, 512), "def edit_image(img): return img", 0.0, backbone="longcat", profile="v1")
+
     ap = build_parser()
-    ns = ap.parse_args(["t2i", "--prompt", "two red apples", "--out", "/tmp/o"])
-    assert ns.command == "t2i" and ns.backbone == "flux" and ns.strategy == "filmstrip"
-    ns2 = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--out", "/tmp/o"])
-    assert ns2.command == "ti2i" and ns2.backbone == "qwen" and ns2.profile == "v2"
+    ns = ap.parse_args(["t2i", "--prompt", "two red apples", "--backbone", "longcat", "--out", "/tmp/o"])
+    assert ns.command == "t2i" and ns.backbone == "longcat" and ns.strategy == "filmstrip"
+    ns2 = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--backbone", "longcat", "--out", "/tmp/o"])
+    assert ns2.command == "ti2i" and ns2.backbone == "longcat" and ns2.profile == "v2"
+    ns3 = ap.parse_args(["studio", "--live", "--backbone", "longcat"])
+    assert ns3.command == "studio" and ns3.backbone == "longcat" and ns3.live is True

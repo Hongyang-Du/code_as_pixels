@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import mimetypes
@@ -316,6 +317,135 @@ def create_builtin_demo_tree(out_dir: str | Path) -> Path:
                 status="done",
                 frames=f3,
                 final_image="branches/b3/final.png",
+            ),
+        },
+        updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    )
+    write_json_atomic(tree, dst / "tree.json")
+    return dst
+
+
+def create_builtin_ti2i_demo_tree(out_dir: str | Path) -> Path:
+    """Create an illustrative TI2I editing branch tree (Source + AI FlowEdit-Fresh + AI Unified-Lambda + Human Fork)."""
+    dst = Path(out_dir)
+    dst.mkdir(parents=True, exist_ok=True)
+    W, H = 512, 512
+    T = 40
+    sigmas = [round(1.0 - k / T, 4) for k in range(T + 1)]
+
+    def _render(sky=(158, 198, 232), cup=(196, 72, 66), watercolor=False, steam=False):
+        img = Image.new("RGB", (W, H), sky)
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, 320, W, H], fill=(208, 174, 138))
+        d.ellipse([160, 344, 356, 384], fill=(176, 144, 110))
+        d.rounded_rectangle([176, 196, 336, 362], radius=22, fill=cup, outline=(72, 46, 42), width=3)
+        d.arc([318, 224, 376, 320], start=-90, end=90, fill=cup, width=14)
+        d.ellipse([176, 182, 336, 212], fill=(242, 236, 224), outline=(72, 46, 42), width=3)
+        if steam:
+            for ox in (228, 256, 284):
+                d.line([(ox, 174), (ox - 8, 142), (ox + 8, 112), (ox - 4, 84)], fill=(250, 248, 244), width=5)
+        if watercolor:
+            img = img.filter(ImageFilter.SMOOTH_MORE)
+        return np.array(img)
+
+    src = _render()
+    r1_out = _render(sky=(244, 218, 182), cup=(196, 72, 66), watercolor=True)
+    r2_out = _render(sky=(246, 206, 152), cup=(62, 134, 196), watercolor=True)
+    h1_out = _render(sky=(246, 206, 152), cup=(62, 134, 196), watercolor=True, steam=True)
+
+    rel_src = "branches/b0/final.png"
+    save_png_atomic(src, dst / rel_src)
+    save_png_atomic(src, dst / "source.png")
+
+    def _save_child(bid: str, parent_rgb: np.ndarray, draft_rgb: np.ndarray, out_rgb: np.ndarray):
+        mpx = change_mask(draft_rgb, parent_rgb, dilate_px=8)
+        if not mpx.any():
+            mpx = np.ones((H, W), dtype=np.uint8)
+        rd, rm, ro, rh, rf = (
+            f"branches/{bid}/draft.png",
+            f"branches/{bid}/mask.png",
+            f"branches/{bid}/mask_overlay.png",
+            f"branches/{bid}/diff_vs_parent.png",
+            f"branches/{bid}/final.png",
+        )
+        save_png_atomic(draft_rgb, dst / rd)
+        save_png_atomic(mpx * 255, dst / rm)
+        save_png_atomic(outline_mask(draft_rgb, mpx, color=(0, 185, 110), px=4, gap=8), dst / ro)
+        save_png_atomic(change_heatmap(out_rgb, parent_rgb, gain=3.0), dst / rh)
+        save_png_atomic(out_rgb, dst / rf)
+        return rd, rm, ro, rh, rf, round(float(mpx.mean()), 4)
+
+    b1_d, b1_m, b1_o, b1_h, b1_f, b1_mf = _save_child("b1", src, r1_out, r1_out)
+    b2_d, b2_m, b2_o, b2_h, b2_f, b2_mf = _save_child("b2", src, r2_out, r2_out)
+    b3_d, b3_m, b3_o, b3_h, b3_f, b3_mf = _save_child("b3", r2_out, h1_out, h1_out)
+
+    tree = dict(
+        version="1.0",
+        task="ti2i",
+        profile="v2",
+        prompt="Turn the cup blue in warm sunset watercolor style",
+        src_prompt="A red ceramic mug on a wooden table under a pale blue sky.",
+        backbone="qwen",
+        height=H,
+        width=W,
+        steps=T,
+        guidance=4.2,
+        seed=42,
+        sigmas=sigmas,
+        interactive_steps=[0, T],
+        film_steps=[0, T],
+        root_branch="b0",
+        selected_branch="b2",
+        drafts={},
+        branches={
+            "b0": dict(
+                id="b0", label="Source Image", short_summary="Original input image", author="source",
+                parent_branch=None, edit_step=None, reentry_step=0, instruction=None,
+                diagnosis="Original unedited input image.", code_plan=None, code=None,
+                draft=None, draft_view=None, mask=None, mask_overlay=None, diff_vs_parent=None,
+                controls=None, nfe=0, seconds=0.0, status="done",
+                frames=[dict(step=0, sigma=1.0, preview=rel_src, full_preview=rel_src, has_latent=False),
+                        dict(step=T, sigma=0.0, preview=rel_src, full_preview=rel_src, has_latent=False)],
+                final_image=rel_src,
+            ),
+            "b1": dict(
+                id="b1", label="AI Round 1", short_summary="Round 1 (flowedit_fresh · λ=1.00 · s14)", author="ai",
+                parent_branch="b0", edit_step=14, edit_sigma=sigmas[14], reentry_step=14, reentry_sigma=sigmas[14],
+                instruction="Turn the cup blue in warm sunset watercolor style",
+                diagnosis="Warm watercolor wash preserves mug geometry via flowedit_fresh, but mug color needs stronger blue shift.",
+                code_plan="INIT_UPGRADED_CODE",
+                code="def edit_image(img):\n    return sf.watercolor_wet_edge(img, edge_darkening=0.3)\n",
+                draft=b1_d, draft_view=b1_d, mask=b1_m, mask_overlay=b1_o, diff_vs_parent=b1_h,
+                controls=dict(mode="flowedit_fresh", start_step=14, lam=1.0, tar_cfg=4.2, beta=0.9, region_mode="global", mask_frac=b1_mf),
+                nfe=52, seconds=7.4, status="done",
+                frames=[dict(step=T, sigma=0.0, preview=b1_f, full_preview=b1_f, has_latent=False)],
+                final_image=b1_f,
+            ),
+            "b2": dict(
+                id="b2", label="AI Round 2", short_summary="Round 2 (unified_lambda · λ=0.22 · s12)", author="ai",
+                parent_branch="b0", edit_step=12, edit_sigma=sigmas[12], reentry_step=12, reentry_sigma=sigmas[12],
+                instruction="Turn the cup blue in warm sunset watercolor style",
+                diagnosis="Recolored mug to cobalt blue in pixel draft before unified_lambda rendering; cleanly fulfills both color and watercolor style.",
+                code_plan="REVISE_CODE_AND_RERUN",
+                code="import numpy as np\nfrom PIL import Image\n\ndef edit_image(img):\n    arr = np.array(img)\n    arr[196:362, 176:376] = arr[196:362, 176:376][:, :, [2, 1, 0]]\n    return sf.watercolor_wet_edge(Image.fromarray(arr))\n",
+                draft=b2_d, draft_view=b2_d, mask=b2_m, mask_overlay=b2_o, diff_vs_parent=b2_h,
+                controls=dict(mode="unified_lambda", start_step=12, lam=0.22, tar_cfg=4.4, beta=0.95, region_mode="global", mask_frac=b2_mf),
+                nfe=56, seconds=8.1, status="done", ai_accepted=True, winner=True,
+                frames=[dict(step=T, sigma=0.0, preview=b2_f, full_preview=b2_f, has_latent=False)],
+                final_image=b2_f,
+            ),
+            "b3": dict(
+                id="b3", label="Human Branch 1", short_summary="Add rising steam (unified_lambda · λ=0.40 · s20)", author="human",
+                parent_branch="b2", edit_step=20, edit_sigma=sigmas[20], reentry_step=20, reentry_sigma=sigmas[20],
+                instruction="Add gentle white steam rising from the hot blue mug",
+                diagnosis="Human prompt fork from Round 2: sketched soft rising steam wisps above the mug rim with localized draft_mask.",
+                code_plan="Draw rising steam curls above mug rim",
+                code="from PIL import ImageDraw\n\ndef edit_image(img):\n    out = img.copy()\n    d = ImageDraw.Draw(out)\n    for ox in (228, 256, 284):\n        d.line([(ox, 174), (ox - 8, 142), (ox + 8, 112)], fill=(250, 248, 244), width=5)\n    return out\n",
+                draft=b3_d, draft_view=b3_d, mask=b3_m, mask_overlay=b3_o, diff_vs_parent=b3_h,
+                controls=dict(mode="unified_lambda", start_step=20, lam=0.4, tar_cfg=4.2, beta=0.85, region_mode="draft_mask", mask_frac=b3_mf),
+                nfe=40, seconds=5.5, status="done",
+                frames=[dict(step=T, sigma=0.0, preview=b3_f, full_preview=b3_f, has_latent=False)],
+                final_image=b3_f,
             ),
         },
         updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -687,14 +817,97 @@ def _make_handler(studio: StudioServer):
                 )
 
             try:
+                if p == "/api/set-backbone":
+                    bb_kind = str(body.get("backbone", "")).strip().lower()
+                    active_bb = studio.session.switch_backbone(bb_kind)
+                    studio.cfg.backbone = active_bb
+                    studio.broadcast({"event": "tree_updated", "message": f"Switched backbone to {active_bb}"})
+                    return self._send_json(studio.state_payload())
+
                 if p == "/api/generate-base":
                     prompt = str(body.get("prompt", "")).strip()
                     if not prompt:
                         return self._send_json({"error": "Prompt cannot be empty."}, status=400)
                     seed = int(body.get("seed", studio.cfg.seed))
+                    bb_req = str(body.get("backbone", "")).strip().lower()
+                    if bb_req:
+                        studio.session.switch_backbone(bb_req)
+                        studio.cfg.backbone = bb_req
                     studio.run_background(
                         "Generating base diffusion trajectory...",
                         lambda cb: studio.session.generate_base(prompt, seed=seed, progress=cb),
+                    )
+                    return self._send_json({"ok": True})
+
+                if p == "/api/ti2i-init":
+                    img_b64 = str(body.get("image_b64", "")).strip()
+                    instruction = str(body.get("instruction", "")).strip()
+                    if not img_b64:
+                        return self._send_json({"error": "Please upload a source image first."}, status=400)
+                    if not instruction:
+                        return self._send_json({"error": "Edit instruction cannot be empty."}, status=400)
+                    if "," in img_b64 and img_b64.startswith("data:"):
+                        img_b64 = img_b64.split(",", 1)[1]
+                    raw_bytes = base64.b64decode(img_b64)
+                    src_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+                    bb_req = str(body.get("backbone", "")).strip().lower()
+                    if bb_req:
+                        studio.session.switch_backbone(bb_req)
+                        studio.cfg.backbone = bb_req
+                    seed = int(body.get("seed", studio.cfg.seed))
+                    profile = str(body.get("profile", "v2"))
+                    b0 = studio.session.init_ti2i_source(src_img, instruction, profile=profile, seed=seed, progress=studio.broadcast)
+                    if bool(body.get("auto_run", False)):
+                        rounds = int(body.get("rounds", 3))
+                        studio.run_background(
+                            "Running closed-loop TI2I editing...",
+                            lambda cb: studio.session.ti2i_ai_takeover(parent_branch=b0["id"], rounds=rounds, profile=profile, progress=cb),
+                        )
+                    return self._send_json(studio.state_payload())
+
+                if p == "/api/ti2i-ai-takeover":
+                    branch_id = body.get("branch_id") or None
+                    rounds = int(body.get("rounds", 3))
+                    profile = str(body.get("profile", studio.session.tree.get("profile", "v2")))
+                    studio.run_background(
+                        f"AI closed-loop TI2I ({rounds} rounds)...",
+                        lambda cb: studio.session.ti2i_ai_takeover(parent_branch=branch_id, rounds=rounds, profile=profile, progress=cb),
+                    )
+                    return self._send_json({"ok": True})
+
+                if p == "/api/ti2i-human-draft":
+                    parent_branch = str(body.get("parent_branch") or studio.session.tree.get("selected_branch") or "b0")
+                    instruction = str(body.get("instruction", "")).strip()
+                    if not instruction:
+                        return self._send_json({"error": "Please enter a steering instruction."}, status=400)
+                    profile = str(body.get("profile", studio.session.tree.get("profile", "v2")))
+                    draft = studio.session.ti2i_human_draft(parent_branch, instruction, profile=profile, progress=studio.broadcast)
+                    return self._send_json({"draft": draft, "tree": studio.session.tree})
+
+                if p == "/api/ti2i-human-fork":
+                    parent_branch = str(body.get("parent_branch") or studio.session.tree.get("selected_branch") or "b0")
+                    instruction = str(body.get("instruction", "")).strip()
+                    if not instruction and not body.get("code") and not body.get("draft_id"):
+                        return self._send_json({"error": "Please enter a steering instruction or code."}, status=400)
+                    profile = str(body.get("profile", studio.session.tree.get("profile", "v2")))
+                    studio.run_background(
+                        f"Forking TI2I branch from {parent_branch}...",
+                        lambda cb: studio.session.ti2i_human_fork(
+                            parent_branch=parent_branch,
+                            instruction=instruction or studio.session.tree.get("prompt", ""),
+                            draft_id=body.get("draft_id"),
+                            code_override=body.get("code"),
+                            mode=body.get("mode") or None,
+                            start_step=body.get("start_step"),
+                            lam=body.get("lam"),
+                            tar_cfg=body.get("tar_cfg"),
+                            beta=body.get("beta"),
+                            region_mode=body.get("region_mode") or None,
+                            tar_prompt=body.get("tar_prompt") or None,
+                            src_prompt=body.get("src_prompt") or None,
+                            profile=profile,
+                            progress=cb,
+                        ),
                     )
                     return self._send_json({"ok": True})
 
@@ -766,7 +979,8 @@ def serve_studio(
         d.is_dir() and ((d / "tree.json").exists() or (d / "trace.json").exists()) for d in sdir.iterdir()
     )
     if demo or (not live and not has_subcases and not (sdir / "tree.json").exists() and not (sdir / "trace.json").exists()):
-        create_builtin_demo_tree(sdir)
+        create_builtin_demo_tree(sdir / "demo_t2i_apples")
+        create_builtin_ti2i_demo_tree(sdir / "demo_ti2i_watercolor_mug")
 
     studio = StudioServer(sdir, live=live, cfg=cfg)
     studio.warm_media_cache()

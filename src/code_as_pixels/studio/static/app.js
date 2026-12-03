@@ -16,15 +16,19 @@ const state = {
   draft: null,
   view: "final", // final | draft | mask | heat
   strategy: "filmstrip",
+  ti2iUploadB64: "",
+  ti2iUploadName: "",
 };
 
 function isTi2i() {
+  if (state.live && !hasTree()) return state.task === "ti2i";
   return (state.tree && state.tree.task === "ti2i") || state.task === "ti2i";
 }
 
 function backboneLabel(bb) {
   const k = String(bb || "flux").toLowerCase();
   if (k === "qwen") return "Qwen-Image";
+  if (k === "longcat") return "LongCat-Image";
   if (k === "flux") return "FLUX.1-dev";
   if (k === "flux2") return "FLUX.2-dev";
   if (k === "sd35") return "SD3.5-M";
@@ -34,6 +38,7 @@ function backboneLabel(bb) {
 function backboneShort(bb) {
   const k = String(bb || "flux").toLowerCase();
   if (k === "qwen") return { text: "Qwen", cls: "bb-qwen" };
+  if (k === "longcat") return { text: "LongCat", cls: "bb-longcat" };
   if (k === "flux" || k === "flux2") return { text: "FLUX", cls: "bb-flux" };
   return { text: k.toUpperCase(), cls: "bb-other" };
 }
@@ -1057,7 +1062,10 @@ function selectBranch(bid, animate = true) {
   if (!state.tree || !state.tree.branches[bid]) return;
   const changed = bid !== state.selected;
   state.selected = bid;
-  if (changed) state.draft = null;
+  if (changed) {
+    state.draft = null;
+    if (state.tree.task === "ti2i") state.forkTarget = null;
+  }
   playTok++;
   view.playing = false;
   view.stop = null;
@@ -1111,24 +1119,39 @@ function renderHero() {
   const hasTi2i = state.cases.some((c) => (c.task || "t2i") === "ti2i");
   const seg = $("taskSeg");
   if (seg) {
-    seg.hidden = !(hasT2i && hasTi2i);
+    seg.hidden = !(state.live || (hasT2i && hasTi2i));
     for (const btn of seg.children) btn.setAttribute("aria-pressed", String(btn.dataset.task === state.task));
   }
 
   const taskCases = (hasT2i && hasTi2i) ? state.cases.filter((c) => (c.task || "t2i") === state.task) : state.cases;
   const bbs = new Set(taskCases.map((c) => String(c.backbone || "flux").toLowerCase()));
-  const multiBb = bbs.has("flux") && bbs.has("qwen");
+  const multiBb = bbs.size > 1;
   if (!multiBb && state.bbFilter !== "all") state.bbFilter = "all";
   const bbWrap = $("bbFilter");
   if (bbWrap) {
-    bbWrap.hidden = !multiBb;
-    if (multiBb) {
-      for (const btn of $("bbSeg").children) btn.setAttribute("aria-pressed", String(btn.dataset.bb === state.bbFilter));
+    bbWrap.hidden = state.live || !multiBb;
+    if (!bbWrap.hidden) {
+      for (const btn of $("bbSeg").children) {
+        const key = btn.dataset.bb;
+        btn.hidden = key !== "all" && !bbs.has(key);
+        btn.setAttribute("aria-pressed", String(key === state.bbFilter));
+      }
+    }
+  }
+
+  const liveBbWrap = $("liveBbWrap");
+  if (liveBbWrap) {
+    liveBbWrap.hidden = !state.live;
+    if (state.live) {
+      const curBb = String((state.config && state.config.backbone) || (tree && tree.backbone) || "flux").toLowerCase();
+      for (const btn of $("liveBbSeg").children) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.liveBb === curBb));
+      }
     }
   }
 
   const bbRank = (c) => {
-    const i = ["flux", "flux2", "qwen", "sd35"].indexOf(String(c.backbone || "flux").toLowerCase());
+    const i = ["flux", "flux2", "qwen", "longcat", "sd35"].indexOf(String(c.backbone || "flux").toLowerCase());
     return i < 0 ? 9 : i;
   };
   const shownCases = (state.bbFilter === "all"
@@ -1153,8 +1176,14 @@ function renderHero() {
     for (const btn of tray.children) btn.setAttribute("aria-pressed", String(btn.dataset.case === state.activeCase));
   }
 
-  $("composer").hidden = !state.live || ti2i;
-  if (state.live && !ti2i && hasTree() && tree.prompt && !$("promptInput").value) $("promptInput").value = tree.prompt;
+  $("composer").hidden = !state.live || state.task === "ti2i";
+  if ($("ti2iComposer")) $("ti2iComposer").hidden = !state.live || state.task !== "ti2i";
+  if (state.live && state.task !== "ti2i" && hasTree() && tree.task !== "ti2i" && tree.prompt && !$("promptInput").value) {
+    $("promptInput").value = tree.prompt;
+  }
+  if (state.live && state.task === "ti2i" && hasTree() && tree.task === "ti2i" && tree.prompt && $("ti2iInstrInput") && !$("ti2iInstrInput").value) {
+    $("ti2iInstrInput").value = tree.prompt;
+  }
   const canDemo = !IS_STATIC && !state.live && state.cases.length === 0;
   $("heroDemoBtn").hidden = !canDemo || hasTree();
   $("demoBtn").hidden = !canDemo || !hasTree();
@@ -2527,18 +2556,35 @@ function stepLightbox(d) {
 /* ---------- Live controls ---------- */
 
 function renderControls() {
-  const showDock = state.live && !isTi2i();
+  const tree = state.tree;
+  const treeTi2i = Boolean(tree && tree.task === "ti2i");
+  const showDock = state.live && hasTree();
   $("dock").hidden = !showDock;
   $("stageBar").hidden = !state.busy;
+  if ($("ti2iStartBtn")) $("ti2iStartBtn").disabled = state.busy || !state.ti2iUploadB64;
+  if ($("ti2iRunBtn")) $("ti2iRunBtn").disabled = state.busy || !state.ti2iUploadB64;
   if (!showDock) return;
   const off = state.busy;
   const ft = state.forkTarget;
   $("genBaseBtn").disabled = off;
   $("aiBtn").disabled = off || !state.selected;
-  $("humanInstrInput").disabled = off || !ft;
-  $("humanInstrInput").placeholder = ft ? `Change something at step ${ft.step}` : "Pick a step on the tree";
-  $("previewDraftBtn").disabled = off || !ft;
-  $("forkDenoiseBtn").disabled = off || !ft;
+  if ($("advT2i")) $("advT2i").hidden = treeTi2i;
+  if ($("advTi2i")) $("advTi2i").hidden = !treeTi2i;
+  if (treeTi2i) {
+    const parentId = (ft && ft.branchId) || state.selected || (tree && tree.root_branch);
+    const pBranch = parentId && tree && tree.branches ? tree.branches[parentId] : null;
+    const pLabel = pBranch ? (pBranch.label || parentId) : "branch";
+    const canSteer = Boolean(pBranch);
+    $("humanInstrInput").disabled = off || !canSteer;
+    $("humanInstrInput").placeholder = canSteer ? `Steer from ${pLabel} with a custom prompt` : "Load an image to steer";
+    $("previewDraftBtn").disabled = off || !canSteer;
+    $("forkDenoiseBtn").disabled = off || !canSteer;
+  } else {
+    $("humanInstrInput").disabled = off || !ft;
+    $("humanInstrInput").placeholder = ft ? `Change something at step ${ft.step}` : "Pick a step on the tree";
+    $("previewDraftBtn").disabled = off || !ft;
+    $("forkDenoiseBtn").disabled = off || !ft;
+  }
   $("rerunCodeBtn").disabled = off;
 }
 
@@ -2807,7 +2853,65 @@ function bindUI() {
       const preferred = state.lastCaseByTask[nextTask];
       const target = list.find((c) => c.id === preferred) || list[0];
       if (target) switchCase(target.id);
-      else renderHero();
+      else {
+        renderHero();
+        renderControls();
+      }
+    });
+  }
+  if ($("liveBbSeg")) {
+    $("liveBbSeg").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-live-bb]");
+      if (!btn || state.busy || !state.live) return;
+      try {
+        applyPayload(await apiPost("/api/set-backbone", { backbone: btn.dataset.liveBb }));
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+  }
+  if ($("ti2iFileInput")) {
+    $("ti2iFileInput").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.ti2iUploadB64 = String(reader.result || "");
+        state.ti2iUploadName = file.name;
+        if ($("ti2iThumb")) {
+          $("ti2iThumb").src = state.ti2iUploadB64;
+          $("ti2iThumb").hidden = false;
+        }
+        if ($("ti2iUploadTxt")) $("ti2iUploadTxt").textContent = file.name.slice(0, 14);
+        renderControls();
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  const submitTi2iInit = async (autoRun) => {
+    if (!state.ti2iUploadB64) return showError("Please upload a source image first.");
+    const instr = $("ti2iInstrInput") ? $("ti2iInstrInput").value.trim() : "";
+    if (!instr) return showError("Please enter an edit instruction.");
+    try {
+      const res = await apiPost("/api/ti2i-init", {
+        image_b64: state.ti2iUploadB64,
+        instruction: instr,
+        seed: Number($("seedInput") ? $("seedInput").value || 42 : 42),
+        backbone: (state.config && state.config.backbone) || "qwen",
+        profile: "v2",
+        auto_run: autoRun,
+        rounds: 3,
+      });
+      applyPayload(res);
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+  if ($("ti2iStartBtn")) $("ti2iStartBtn").addEventListener("click", () => submitTi2iInit(false));
+  if ($("ti2iComposer")) {
+    $("ti2iComposer").addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitTi2iInit(true);
     });
   }
   if ($("bbSeg")) {
@@ -2869,13 +2973,48 @@ function bindUI() {
 
   $("aiBtn").addEventListener("click", async () => {
     try {
-      await apiPost("/api/ai-takeover", { branch_id: state.selected, strategy: state.strategy, rounds: 2 });
+      if (state.tree && state.tree.task === "ti2i") {
+        await apiPost("/api/ti2i-ai-takeover", { branch_id: state.selected || state.tree.root_branch, rounds: 3, profile: state.tree.profile || "v2" });
+      } else {
+        await apiPost("/api/ai-takeover", { branch_id: state.selected, strategy: state.strategy, rounds: 2 });
+      }
     } catch (e) {
       showError(e.message);
     }
   });
 
   $("previewDraftBtn").addEventListener("click", async () => {
+    const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
+    if (treeTi2i) {
+      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      if (!parentBranch) return;
+      try {
+        setProgress(true);
+        const res = await apiPost("/api/ti2i-human-draft", {
+          parent_branch: parentBranch,
+          instruction: $("humanInstrInput").value.trim(),
+          profile: state.tree.profile || "v2",
+        });
+        state.draft = res.draft;
+        const pBr = state.tree.branches[parentBranch];
+        state.forkTarget = { branchId: parentBranch, step: res.draft.edit_step, src: pBr ? mediaUrl(pBr.final_image, FULL_W) : "" };
+        if (res.draft.controls) {
+          if ($("advTi2iMode")) $("advTi2iMode").value = res.draft.controls.mode || "";
+          if ($("advTi2iRegion")) $("advTi2iRegion").value = res.draft.controls.region_mode || "";
+          if ($("advTi2iStart")) $("advTi2iStart").value = res.draft.controls.start_step ?? "";
+          if ($("advTi2iLam")) $("advTi2iLam").value = res.draft.controls.lam ?? "";
+          if ($("advTi2iCfg")) $("advTi2iCfg").value = res.draft.controls.tar_cfg ?? "";
+          if ($("advTi2iBeta")) $("advTi2iBeta").value = res.draft.controls.beta ?? "";
+        }
+        showStage(mediaUrl(res.draft.overlay_image || res.draft.draft_image, FULL_W));
+        renderEdit();
+      } catch (e) {
+        showError(e.message);
+      } finally {
+        setProgress(false);
+      }
+      return;
+    }
     const ft = state.forkTarget;
     if (!ft) return;
     try {
@@ -2905,6 +3044,30 @@ function bindUI() {
 
   $("steerForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
+    if (treeTi2i) {
+      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      if (!parentBranch) return;
+      try {
+        await apiPost("/api/ti2i-human-fork", {
+          parent_branch: parentBranch,
+          instruction: $("humanInstrInput").value.trim(),
+          draft_id: state.draft ? state.draft.id : null,
+          code: state.draft ? $("draftCodeEditor").value : null,
+          mode: $("advTi2iMode") ? ($("advTi2iMode").value || null) : null,
+          region_mode: $("advTi2iRegion") ? ($("advTi2iRegion").value || null) : null,
+          start_step: numOrNull("advTi2iStart"),
+          lam: numOrNull("advTi2iLam"),
+          tar_cfg: numOrNull("advTi2iCfg"),
+          beta: numOrNull("advTi2iBeta"),
+          profile: state.tree.profile || "v2",
+        });
+        state.draft = null;
+      } catch (err) {
+        showError(err.message);
+      }
+      return;
+    }
     const ft = state.forkTarget;
     if (!ft) return;
     try {

@@ -30,6 +30,18 @@ TI2I_BACKBONE_PROFILES: dict[str, dict] = {
         "src_cfg": 1.0,
         "default_model_name": "code_as_pixels_qwen",
     },
+    "longcat": {
+        "label": "frozen LongCat-Image",
+        "steps": 40,
+        "start_min": 8,
+        "start_max": 36,
+        "start_default": 16,
+        "cfg_min": 2.5,
+        "cfg_max": 6.5,
+        "cfg_default": 4.5,
+        "src_cfg": 1.0,
+        "default_model_name": "code_as_pixels_longcat",
+    },
 }
 
 REGION_MODES_V1 = ("global", "draft_mask")
@@ -215,7 +227,7 @@ CODE_FIX_SCHEMA = {
 
 @dataclass
 class TI2IConfig:
-    backbone: str = "qwen"  # flux | qwen
+    backbone: str = "qwen"  # flux | qwen | longcat
     profile: str = "v2"  # v2 (5 semantic masks + style_filters + Cholesky) | v1 (2-mode global/draft_mask)
     model_path: str | None = None
     steps: int = 0
@@ -248,14 +260,31 @@ def _sanitize_box(raw) -> list[float]:
 
 def clamp_ti2i_config(cfg: dict, backbone: str = "qwen", profile: str = "v2") -> dict:
     prof = TI2I_BACKBONE_PROFILES[backbone]
-    mode = cfg.get("mode", "unified_lambda" if backbone == "qwen" else "flowedit_fresh")
+    mode = cfg.get("mode", "flowedit_fresh" if backbone == "flux" else "unified_lambda")
     if mode not in ("flowedit_fresh", "unified_lambda", "code_only"):
-        mode = "unified_lambda" if backbone == "qwen" else "flowedit_fresh"
+        mode = "flowedit_fresh" if backbone == "flux" else "unified_lambda"
     start = int(max(prof["start_min"], min(prof["start_max"], int(cfg.get("start_step", prof["start_default"])))))
-    lam_def = 1.0 if mode == "flowedit_fresh" else (0.18 if backbone == "qwen" else 0.5)
+    lam_def = 1.0 if mode == "flowedit_fresh" else (0.5 if backbone == "flux" else 0.12)
     lam = float(max(0.0, min(1.0, float(cfg.get("lam", lam_def)))))
     tar_cfg = float(max(prof["cfg_min"], min(prof["cfg_max"], float(cfg.get("tar_cfg", prof["cfg_default"])))))
     beta = float(max(0.0, min(1.5, float(cfg.get("beta", 0.8)))))
+    if backbone == "qwen":
+        # Calibrated Qwen-Image guardrails (40-step schedule):
+        # 1. flowedit_fresh at late start_step (>18, sigma<0.70) barely moves pixels under src_cfg=1.0 -> cap at 18.
+        if mode == "flowedit_fresh":
+            start = min(start, 18)
+        # 2. unified_lambda with no code prior (beta<=0.05) needs sufficient initial noise & low source lock.
+        elif mode == "unified_lambda" and beta <= 0.05:
+            start = min(start, 16)
+            lam = min(lam, 0.25)
+    elif backbone == "longcat":
+        # LongCat-Image uses stronger dynamic shift (mu=1.15 at 1024^2 vs Qwen's mu=0.6935), shifting the
+        # sigma band ~4-5 steps later (step 16 ~= 0.826, step 21 ~= 0.741, step 23 ~= 0.700).
+        if mode == "flowedit_fresh":
+            start = min(start, 23)
+        elif mode == "unified_lambda" and beta <= 0.05:
+            start = min(start, 21)
+            lam = min(lam, 0.25)
     valid_regions = REGION_MODES_V2 if profile == "v2" else REGION_MODES_V1
     rmode = cfg.get("region_mode", "draft_mask")
     if rmode not in valid_regions:
@@ -359,10 +388,32 @@ PROMPT HYGIENE:
 """
 
 
+LONGCAT_V1_GUIDE = """
+SINGLE-CHANNEL RENDERER SPECIFICATION (frozen LongCat-Image 6B MMDiT, 40-step dynamic-shift mu=1.15 schedule, True CFG):
+Modes:
+1. `unified_lambda` (PRIMARY workhorse on LongCat-Image): fixed-noise ODE where `lam` in [0.0, 1.0] interpolates between free LongCat synthesis (`lam=0.0`) and source anchoring (`lam=1.0`), and `beta` in [0.0, 1.5] weights the 2D code draft initialization.
+2. `flowedit_fresh`: per-step fresh-noise contrastive FlowEdit stepping by `v_tar - v_src` (sigma-calibrated `start_step <= 23`). Best when strict pixel/pose/brushstroke preservation is needed.
+3. `code_only`: exact pixel output with zero diffusion steps.
+
+Core knobs (40-step mu=1.15 shifted schedule: step 16 ~= sigma 0.83, step 21 ~= 0.74, step 26 ~= 0.63):
+- `start_step` (8..36): earlier = higher noise and greater freedom; default `16`.
+- `lam` (0.0..1.0): `0.0` = pure synthesis; `0.10..0.35` = balanced anchor + natural re-rendering; `0.55..1.0` = strict lock.
+- `tar_cfg` (2.5..6.5, True CFG with norm renorm): default `4.5`.
+- `beta` (0.0..1.5): `0.0` ignores the draft; `0.7..1.0` injects strong layout/color/material prior from code.
+- `region_mode`: `"global"` or `"draft_mask"`.
+
+PROMPT ENGINEERING (Qwen2.5-VL-7B text encoder, no 77-token truncation):
+- Keep `src_prompt` and `tar_prompt` structurally parallel so contrastive velocity cancels shared content cleanly.
+- Strip source-medium jargon from `tar_prompt` for non-photographic styles, and use positive-target wording for removals/cleanup.
+"""
+
+
 def get_knob_guide(backbone: str, profile: str) -> str:
     prof = TI2I_BACKBONE_PROFILES[backbone]
     if profile == "v2":
         return V2_GUIDE.format(bb_label=prof["label"], steps=prof["steps"])
+    if backbone == "longcat":
+        return LONGCAT_V1_GUIDE
     return QWEN_V1_GUIDE if backbone == "qwen" else FLUX_V1_GUIDE
 
 

@@ -19,6 +19,7 @@ from ..vlm.client import call_vlm
 T2I_BACKBONE_DEFAULTS: dict[str, dict] = {
     "flux": dict(height=1024, width=1024, steps=50, guidance=3.5),
     "qwen": dict(height=1024, width=1024, steps=50, guidance=4.0),
+    "longcat": dict(height=1024, width=1024, steps=50, guidance=4.5),
     "sd35": dict(height=512, width=512, steps=40, guidance=4.5),
     "flux2": dict(height=1024, width=1024, steps=50, guidance=4.0),
 }

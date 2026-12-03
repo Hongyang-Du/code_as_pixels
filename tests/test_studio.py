@@ -13,7 +13,12 @@ import numpy as np
 import torch
 from PIL import Image
 
-from code_as_pixels.studio.server import StudioServer, _make_handler, create_builtin_demo_tree
+from code_as_pixels.studio.server import (
+    StudioServer,
+    _make_handler,
+    create_builtin_demo_tree,
+    create_builtin_ti2i_demo_tree,
+)
 from code_as_pixels.t2i.engine import T2IConfig
 from code_as_pixels.t2i.tree import TrajectoryTreeSession, export_standalone_html, import_t2i_trace_to_tree
 from code_as_pixels.utils.io import save_png_atomic, write_json_atomic
@@ -39,6 +44,10 @@ class _MockBackbone:
 
     def sigmas(self, T: int) -> list[float]:
         return [float(1.0 - i / T) for i in range(T + 1)]
+
+    def init_noise(self, seed: int) -> torch.Tensor:
+        g = torch.Generator("cpu").manual_seed(int(seed) & 0xFFFFFFFF)
+        return torch.randn((1, 16, *self.lat_hw), generator=g, dtype=torch.float32)
 
     def pipeline_noise(self, n: int = 1, seed: int = 42) -> torch.Tensor:
         g = torch.Generator("cpu").manual_seed(seed)
@@ -264,3 +273,89 @@ def test_import_ti2i_trace_and_dual_task_gallery():
         assert st_ti2i["tree"]["task"] == "ti2i"
         assert st_ti2i["tree"]["branches"]["b2"]["parent_branch"] == "b1"
         assert st_ti2i["tree"]["branches"]["b2"]["winner"] is True
+
+
+def test_live_ti2i_branching_and_studio_http_api():
+    import base64
+    import io
+    import time
+
+    with tempfile.TemporaryDirectory() as td:
+        bb = _MockBackbone(64, 64)
+        cfg = T2IConfig(backbone="qwen", height=64, width=64, steps=20, view_size=64, device="cpu", vlm_backend="codex")
+        sess = TrajectoryTreeSession(Path(td) / "live_ti2i", cfg=cfg, backbone=bb)
+
+        src = Image.fromarray(np.full((64, 64, 3), [120, 140, 180], dtype=np.uint8), "RGB")
+        b0 = sess.init_ti2i_source(src, "Add a green patch and warm glow", profile="v2", seed=7)
+        assert b0["id"] == "b0" and sess.tree["task"] == "ti2i"
+
+        code1 = (
+            "from PIL import ImageDraw\n"
+            "def edit_image(img):\n"
+            "    out = img.copy()\n"
+            "    ImageDraw.Draw(out).rectangle([8, 8, 40, 40], fill=(40, 210, 80))\n"
+            "    return out\n"
+        )
+        # Fork with flowedit_fresh
+        b1 = sess.ti2i_human_fork(
+            parent_branch="b0",
+            instruction="Add a bright green patch",
+            code_override=code1,
+            mode="flowedit_fresh",
+            start_step=16,
+            tar_cfg=4.2,
+            beta=0.9,
+            region_mode="draft_mask",
+        )
+        assert b1["id"] == "b1" and b1["author"] == "human" and b1["controls"]["mode"] == "flowedit_fresh"
+        assert (Path(td) / "live_ti2i" / b1["final_image"]).exists()
+
+        # Re-run modified code on the stored TI2I draft
+        did = next(iter(sess.tree["drafts"].keys()))
+        d2 = sess.human_rerun_code(did, code1.replace("(40, 210, 80)", "(220, 60, 40)"))
+        assert "(220, 60, 40)" in d2["code"]
+
+        # Chain a code_only branch from b1
+        b2 = sess.ti2i_human_fork(
+            parent_branch="b1",
+            instruction="Polish with red square",
+            draft_id=did,
+            mode="code_only",
+        )
+        assert b2["id"] == "b2" and b2["controls"]["mode"] == "code_only" and b2["nfe"] == 0
+
+        # Built-in TI2I demo tree
+        ti2i_demo = create_builtin_ti2i_demo_tree(Path(td) / "ti2i_demo")
+        td_json = json.loads((ti2i_demo / "tree.json").read_text())
+        assert td_json["task"] == "ti2i" and set(td_json["branches"].keys()) == {"b0", "b1", "b2", "b3"}
+
+        # Live Studio HTTP endpoints for /api/set-backbone and /api/ti2i-init
+        studio = StudioServer(Path(td) / "http_live", live=True, cfg=cfg, backbone=bb)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(studio))
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            def _post(path: str, payload: dict) -> dict:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{path}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req) as r:
+                    return json.loads(r.read().decode())
+
+            st_bb = _post("/api/set-backbone", {"backbone": "longcat"})
+            assert st_bb["config"]["backbone"] == "longcat"
+
+            buf = io.BytesIO()
+            src.save(buf, format="PNG")
+            b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+            st_init = _post("/api/ti2i-init", {"image_b64": b64, "instruction": "Make it sunset", "auto_run": False})
+            assert st_init["tree"]["task"] == "ti2i" and st_init["tree"]["backbone"] == "longcat"
+            assert "b0" in st_init["tree"]["branches"]
+            time.sleep(0.05)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
