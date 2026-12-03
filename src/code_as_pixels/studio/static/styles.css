@@ -244,6 +244,11 @@ img{display:block;max-width:100%}
 
 /* ---------- hero: the prompt is the headline ---------- */
 .hero{padding:92px var(--gut) 0;text-align:center}
+body.studio-app .hero{padding-top:80px}
+body.studio-app .hx{font-size:28px;line-height:1.2}
+body.studio-app .hx[data-len=l]{font-size:22px}
+body.studio-app .eyebrow{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);margin-bottom:6px}
+body.studio-app .viewer{margin-top:24px}
 .eyebrow{font:600 21px/1.24 var(--display);letter-spacing:-.01em;margin:0 0 12px}
 .hx{font:600 40px/1.1 var(--display);letter-spacing:-.012em;margin:0 auto;max-width:1050px;text-wrap:balance}
 .hx[data-len=l]{font-size:30px}
