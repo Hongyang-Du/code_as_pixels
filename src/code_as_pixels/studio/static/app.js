@@ -48,6 +48,7 @@ const $ = (id) => document.getElementById(id);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STATIC_SITE = window.__CAP_STATIC_SITE__ ? String(window.__CAP_STATIC_SITE__).replace(/\/+$/, "") : "";
 const IS_STATIC = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__ || STATIC_SITE);
+const IS_STUDIO_APP = !STATIC_SITE;
 
 const ICON = {
   play: '<svg viewBox="0 0 16 16"><path d="M4.5 2.6v10.8L13.4 8z" fill="currentColor"/></svg>',
@@ -1101,14 +1102,16 @@ function renderHero() {
   const tree = state.tree;
   const ti2i = isTi2i();
   const title = $("heroTitle");
-  const text = hasTree() && tree.prompt ? tree.prompt : "Code as Pixels";
+  const hasPrompt = hasTree() && Boolean(tree.prompt);
+  const text = hasPrompt ? tree.prompt : (IS_STUDIO_APP ? "" : "Code as Pixels");
   const bbName = hasTree() && tree.backbone ? ` · ${backboneLabel(tree.backbone)}` : "";
   $("heroEyebrow").textContent = (ti2i ? "Edit Instruction" : "Prompt") + bbName;
-  $("heroEyebrow").hidden = text === "Code as Pixels";
+  $("heroEyebrow").hidden = !hasPrompt;
+  title.hidden = IS_STUDIO_APP && !hasPrompt;
   if (title.textContent !== text) {
     title.textContent = text;
     title.dataset.len = text.length > 46 ? "l" : text.length > 26 ? "m" : "s";
-    if (!REDUCED && title.animate) {
+    if (!REDUCED && title.animate && text) {
       title.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 600, easing: "cubic-bezier(.28,.11,.32,1)" });
     }
   }
@@ -1386,6 +1389,13 @@ function tzFetch(id) {
 }
 
 function syncTeaser() {
+  if (IS_STUDIO_APP) {
+    for (const id of ["teaser", "how", "mix", "caps", "bench"]) {
+      const el = $(id);
+      if (el) el.hidden = true;
+    }
+    return;
+  }
   if (hasTree() && state.activeCase) tz.trees[state.activeCase] = state.tree;
   const ex = {};
   let waiting = !state.cases.length;
@@ -2688,6 +2698,19 @@ function applyPayload(payload) {
       state.selected = tree.branches[tree.selected_branch] ? tree.selected_branch : tree.root_branch;
     }
     if (state.forkTarget && !tree.branches[state.forkTarget.branchId]) state.forkTarget = null;
+    if (state.live && !state.forkTarget && state.selected && tree.branches[state.selected]) {
+      const selB = tree.branches[state.selected];
+      if (tree.task === "ti2i") {
+        state.forkTarget = { branchId: state.selected, step: 0, src: mediaUrl(selB.final_image || "", FULL_W) };
+      } else {
+        const T = Number(tree.steps || 50);
+        const cached = (selB.frames || []).filter((f) => f.has_latent && Number(f.step) > 0 && Number(f.step) < T);
+        if (cached.length) {
+          const mid = cached.reduce((best, f) => (Math.abs(Number(f.step) - 25) < Math.abs(Number(best.step) - 25) ? f : best), cached[0]);
+          state.forkTarget = { branchId: state.selected, step: Number(mid.step), src: mediaUrl(mid.preview || mid.full_preview || selB.final_image || "", FULL_W) };
+        }
+      }
+    }
   }
   view.pendingSelect = null;
 
@@ -3122,8 +3145,15 @@ function loadGithubStars() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  document.body.classList.toggle("studio-app", IS_STUDIO_APP);
+  if (IS_STUDIO_APP) {
+    for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench"]) {
+      const el = $(id);
+      if (el) el.hidden = true;
+    }
+  }
   bindUI();
-  loadGithubStars();
+  if (!IS_STUDIO_APP) loadGithubStars();
   if (window.__CAP_STATIC_GALLERY__) {
     state.staticGallery = window.__CAP_STATIC_GALLERY__;
     const ids = Object.keys(state.staticGallery);
