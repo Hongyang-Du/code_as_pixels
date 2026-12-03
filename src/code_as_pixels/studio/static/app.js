@@ -416,11 +416,12 @@ function layoutEdit(tree, W) {
   const xP = F / 2 + 6;
   const xR = W - F / 2 - 6;
   const xD = xP + F / 2 + (big ? 40 : mid ? 28 : 16) + D / 2;
-  const xb = xR - F / 2;
+  const xSide = Math.max(xP, xR - (big ? 200 : mid ? 138 : 94));
   const y0 = pad + Math.max(F / 2, Hmax + 4);
   const n = (v) => Math.round(v * 10) / 10;
   const { root, rows } = editOrder(tree);
   const lanes = {};
+  const childrenSeen = new Map();
   lanes[root.id] = {
     b: root, i: -1, root: true, y: y0, xs: xP, hasStart: true, keys: [],
     startSrc: mediaUrl(root.final_image || "", FULL_W),
@@ -430,11 +431,17 @@ function layoutEdit(tree, W) {
     const k = editKnobs(tree, b);
     const y = y0 + i * pitch;
     const p = lanes[b.parent_branch];
+    const sibling = childrenSeen.get(b.parent_branch) || 0;
+    childrenSeen.set(b.parent_branch, sibling + 1);
+    const sideFork = !p.root && sibling > 0;
     const draft = b.draft_view || b.draft || "";
     const hasRun = k.mode !== "code_only";
     const hasStart = hasRun && Boolean(draft);
     const xa = hasStart ? xD + D / 2 : xD - D / 2;
-    const fin = { fin: true, step: T, x: xR, src: mediaUrl(b.final_image || "", FULL_W), thumb: mediaUrl(b.final_image || "", THUMB_W), latent: false };
+    let finalX = xR;
+    if (!hasRun && !p.root) finalX = sideFork ? (p.fin.x === xR ? xSide : xR) : p.fin.x;
+    const xb = finalX - F / 2;
+    const fin = { fin: true, step: T, x: finalX, src: mediaUrl(b.final_image || "", FULL_W), thumb: mediaUrl(b.final_image || "", THUMB_W), latent: false };
     const ln = (lanes[b.id] = {
       b, i, root: false, k, y, xs: xD, xa, xb, hasStart, fin, keys: [fin], drop: false,
       startSrc: hasStart ? mediaUrl(draft, FRAME_W) : "",
@@ -448,17 +455,33 @@ function layoutEdit(tree, W) {
       ln.link = i === 0
         ? linkGeom(xP + F / 2, y, `M${xP + F / 2} ${y}H${xt}`)
         : linkGeom(xP, y0 + F / 2, `M${xP} ${y0 + F / 2}V${y - r}Q${xP} ${y} ${xP + r} ${y}H${xt}`);
+    } else if (sideFork) {
+      // Bypass the earlier sibling's subtree so the new edge leaves the actual parent.
+      const ys = p.y + F / 2;
+      const xe = hasRun ? (hasStart ? xD : xa) : finalX;
+      const ye = y - (hasRun ? (hasStart ? D / 2 : 0) : F / 2);
+      const clearance = rows.slice(p.i + 1, i).map((row) => {
+        const other = lanes[row.id];
+        return Math.min(other.fin.x - F / 2, other.hasStart ? other.xs - D / 2 : W);
+      });
+      const gx = Math.max(6, Math.min(xe - 18, p.fin.x - F / 2, ...clearance) - 8 * Math.min(sibling, 4));
+      const sy = n(ys + 12 + 6 * Math.min(sibling, 4));
+      const ey = n(y - (hasRun ? Hmax + 13 : F / 2 + 10));
+      const q = Math.max(2, Math.min(10, (xe - gx) / 2, (ey - sy) / 4));
+      ln.link = linkGeom(p.fin.x, ys, `M${p.fin.x} ${ys}C${p.fin.x} ${sy} ${gx} ${sy - q} ${gx} ${sy + q}V${ey - q}Q${gx} ${ey} ${gx + q} ${ey}H${xe - q}Q${xe} ${ey} ${xe} ${ey + q}V${ye}`);
     } else if (!hasRun) {
       ln.drop = true;
-      ln.link = linkGeom(xR, p.y + F / 2, `M${xR} ${p.y + F / 2}V${y - F / 2}`);
+      ln.link = linkGeom(finalX, p.y + F / 2, `M${finalX} ${p.y + F / 2}V${y - F / 2}`);
     } else {
       // Built on an earlier result: leave it downward, cross in the gap above this row, come in from the top.
       const ys = p.y + F / 2;
       const yc = n(y - Hmax - 13);
       const xe = hasStart ? xD : xa;
       const ye = y - (hasStart ? D / 2 : 0);
-      const q = Math.max(4, Math.min(14, yc - ys, ye - yc));
-      ln.link = linkGeom(xR, ys, `M${xR} ${ys}V${yc - q}Q${xR} ${yc} ${xR - q} ${yc}H${xe + q}Q${xe} ${yc} ${xe} ${yc + q}V${ye}`);
+      const xp0 = p.fin.x;
+      const direction = Math.sign(xe - xp0);
+      const q = Math.max(0, Math.min(14, yc - ys, ye - yc, Math.abs(xe - xp0) / 2));
+      ln.link = linkGeom(xp0, ys, `M${xp0} ${ys}V${yc - q}Q${xp0} ${yc} ${xp0 + direction * q} ${yc}H${xe - direction * q}Q${xe} ${yc} ${xe} ${yc + q}V${ye}`);
     }
 
     if (hasRun) {
@@ -492,7 +515,7 @@ function editMarkup(L) {
     const mix = editMix(k);
     const act = editAction(b);
     const badge = `<span class="bd a-${b.author === "human" ? "human" : "ai"}">${b.author === "human" ? ICON.human : ICON.code}</span>`;
-    dim += `<path class="rail" d="${ln.link.d}"/>`;
+    dim += `<path class="rail" data-parent="${escapeHtml(b.parent_branch)}" data-child="${id}" d="${ln.link.d}"/>`;
     if (ln.run) {
       dim += `<path class="rail env${k.fresh ? " steps" : ""}" style="--gap:${ln.gap}" d="${ln.env}"/><path class="rail" d="${ln.path}"/>`;
     }
@@ -510,7 +533,7 @@ function editMarkup(L) {
       thumbs += `<span class="lb duo${ln.drop ? " end" : ""}" data-lb="${id}" style="left:${left}px;top:${top}px;width:${room}px"><b>${head}</b><i>${escapeHtml(act)}</i></span>`;
     }
     const ok = b.winner || b.ai_accepted ? `<span class="bd ok">${ICON.check}</span>` : "";
-    thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(`${name}, ${act}`)}" style="left:${L.xR - half}px;top:${ln.y - half}px;width:${L.F}px;height:${L.F}px">${img(ln.fin.thumb)}${ln.hasStart ? "" : badge}${ok}</button>`;
+    thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(`${name}, ${act}`)}" style="left:${ln.fin.x - half}px;top:${ln.y - half}px;width:${L.F}px;height:${L.F}px">${img(ln.fin.thumb)}${ln.hasStart ? "" : badge}${ok}</button>`;
   }
   return { dim, thumbs };
 }
@@ -524,7 +547,7 @@ function buildEditChain(L, tree, id) {
   let u = 0;
   for (const b of chain.slice(1)) {
     const ln = L.lanes[b.id];
-    segs.push({ kind: "link", bid: b.id, author: "ai", link: ln.link, u0: u, len: ln.link.len });
+    segs.push({ kind: "link", bid: b.id, author: b.author === "human" ? "human" : "ai", link: ln.link, u0: u, len: ln.link.len });
     u += ln.link.len;
     if (ln.run) {
       const flow = ln.level;
@@ -675,7 +698,7 @@ function hitTestEdit(px, py) {
     if (Math.abs(py - ln.y) <= L.pitch / 2 && (!lane || Math.abs(py - ln.y) < Math.abs(py - lane.y))) lane = ln;
   }
   if (!lane || px < -8 || px > L.W + 8) return null;
-  const cands = [{ kind: "final", bid: lane.b.id, step: L.T, x: L.xR, y: lane.y, src: lane.fin.src }];
+  const cands = [{ kind: "final", bid: lane.b.id, step: L.T, x: lane.fin.x, y: lane.y, src: lane.fin.src }];
   if (lane.hasStart) cands.push({ kind: "draft", bid: lane.b.id, step: lane.k.s, x: lane.xs, y: lane.y, src: lane.startSrc });
   if (lane.i === 0) cands.push({ kind: "noise", bid: L.root.id, step: 0, x: L.xP, y: lane.y, src: L.lanes[L.root.id].startSrc });
   let best = null;
@@ -765,6 +788,7 @@ function noteOf(tree, b, root) {
     const plan = body.toUpperCase();
     const key = Object.keys(EDIT_STEP).find((p) => plan.startsWith(p));
     if (key) head = EDIT_STEP[key];
+    if (human && b.instruction) head = b.instruction;
     // The review written after a round stands for it, unless it is busy comparing other rounds.
     const said = String(b.diagnosis || "");
     const own = (String(b.label || "").match(/\d+/) || [""])[0];
@@ -896,7 +920,10 @@ function renderChain() {
       }
     }
   }
-  for (const t of els.thumbs) t.classList.toggle("sel", t.dataset.kind === "final" && t.dataset.bid === state.selected);
+  for (const t of els.thumbs) {
+    const selectsBranch = t.dataset.kind === "final" || (L.edit && t.dataset.kind === "noise");
+    t.classList.toggle("sel", selectsBranch && t.dataset.bid === state.selected);
+  }
   for (const lb of els.labels) lb.classList.toggle("on", ch.chain.some((b) => b.id === lb.dataset.lb));
   for (const nt of els.notes) {
     nt.classList.toggle("on", ch.chain.some((b) => b.id === nt.dataset.bid));
@@ -1079,7 +1106,7 @@ function renderForkMark() {
   const mark = $("forkMark");
   const ft = state.forkTarget;
   const ln = ft && view.L ? view.L.lanes[ft.branchId] : null;
-  if (!state.live || !ln) {
+  if (!state.live || !ln || view.L.edit) {
     mark.hidden = true;
     return;
   }
@@ -2851,7 +2878,6 @@ function bindUI() {
         : { kind: tn.dataset.kind, bid: ln.b.id, step: ln.root ? 0 : Number(ln.b.edit_step), src: ln.startSrc };
     }
     if (!hit) return;
-    if (view.L.edit && hit.kind === "noise") return present(hit);
     const same = hit.bid === state.selected;
     if (!same) selectBranch(hit.bid);
     if (state.live && hit.kind === "frame" && hit.latent) setForkTarget(hit);
