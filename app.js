@@ -2366,7 +2366,7 @@ const BENCH = {
       flux0: [67.79, 22.72, 83.81, 74.34, 50.9, 44.68, 44.9, 0.2],
       longcat0: [87, 29.92, 86.8, 81.34, 86.58, 51.35, 61.3, 0.7],
       gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2],
-      nano: [78.06, 59, 87.16, null, 77.9, 58.3, 87.6, 76.7],
+      nano: [78.06, 59, 87.16, 87.08, 77.9, 58.3, 87.6, 76.7],
     },
   },
   // All 14 models are scored by the same judges, Nano-Banana included, so all of them are ranked. GEditBench v2 is one
