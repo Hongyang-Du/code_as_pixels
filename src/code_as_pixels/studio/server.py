@@ -625,24 +625,32 @@ class StudioServer:
         self.broadcast({"event": "tree_updated", "message": "Loaded interactive demo tree"})
         return self.state_payload()
 
-    def run_background(self, label: str, fn) -> None:
+    def run_job(self, label: str, fn, *, background: bool = False):
         with self._job_lock:
             if self._busy:
                 raise RuntimeError("A generation job is already running. Please wait for it to finish.")
             self._busy = True
 
         def _worker():
+            terminal = {"event": "job_error", "message": "Generation interrupted."}
             try:
                 self.broadcast({"event": "job_start", "message": label})
-                fn(self.broadcast)
-                self.broadcast({"event": "job_done", "message": "Complete", "tree": self.session.tree})
+                result = fn(self.broadcast)
+                terminal = {"event": "job_done", "message": "Complete", "tree": self.session.tree}
+                return result
             except Exception as e:
-                self.broadcast({"event": "job_error", "message": str(e)})
+                terminal = {"event": "job_error", "message": str(e)}
+                if not background:
+                    raise
             finally:
                 with self._job_lock:
                     self._busy = False
+                    self.broadcast(terminal)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        if background:
+            threading.Thread(target=_worker, daemon=True).start()
+            return None
+        return _worker()
 
 
 def _make_handler(studio: StudioServer):
@@ -833,9 +841,10 @@ def _make_handler(studio: StudioServer):
                     if bb_req:
                         studio.session.switch_backbone(bb_req)
                         studio.cfg.backbone = bb_req
-                    studio.run_background(
+                    studio.run_job(
                         "Generating base diffusion trajectory...",
                         lambda cb: studio.session.generate_base(prompt, seed=seed, progress=cb),
+                        background=True,
                     )
                     return self._send_json({"ok": True})
 
@@ -859,9 +868,10 @@ def _make_handler(studio: StudioServer):
                     b0 = studio.session.init_ti2i_source(src_img, instruction, profile=profile, seed=seed, progress=studio.broadcast)
                     if bool(body.get("auto_run", False)):
                         rounds = int(body.get("rounds", 3))
-                        studio.run_background(
+                        studio.run_job(
                             "Running closed-loop TI2I editing...",
                             lambda cb: studio.session.ti2i_ai_takeover(parent_branch=b0["id"], rounds=rounds, profile=profile, progress=cb),
+                            background=True,
                         )
                     return self._send_json(studio.state_payload())
 
@@ -869,9 +879,10 @@ def _make_handler(studio: StudioServer):
                     branch_id = body.get("branch_id") or None
                     rounds = int(body.get("rounds", 3))
                     profile = str(body.get("profile", studio.session.tree.get("profile", "v2")))
-                    studio.run_background(
+                    studio.run_job(
                         f"AI closed-loop TI2I ({rounds} rounds)...",
                         lambda cb: studio.session.ti2i_ai_takeover(parent_branch=branch_id, rounds=rounds, profile=profile, progress=cb),
+                        background=True,
                     )
                     return self._send_json({"ok": True})
 
@@ -881,7 +892,10 @@ def _make_handler(studio: StudioServer):
                     if not instruction:
                         return self._send_json({"error": "Please enter a steering instruction."}, status=400)
                     profile = str(body.get("profile", studio.session.tree.get("profile", "v2")))
-                    draft = studio.session.ti2i_human_draft(parent_branch, instruction, profile=profile, progress=studio.broadcast)
+                    draft = studio.run_job(
+                        "Planning image editing draft...",
+                        lambda cb: studio.session.ti2i_human_draft(parent_branch, instruction, profile=profile, progress=cb),
+                    )
                     return self._send_json({"draft": draft, "tree": studio.session.tree})
 
                 if p == "/api/ti2i-human-fork":
@@ -890,7 +904,7 @@ def _make_handler(studio: StudioServer):
                     if not instruction and not body.get("code") and not body.get("draft_id"):
                         return self._send_json({"error": "Please enter a steering instruction or code."}, status=400)
                     profile = str(body.get("profile", studio.session.tree.get("profile", "v2")))
-                    studio.run_background(
+                    studio.run_job(
                         f"Forking TI2I branch from {parent_branch}...",
                         lambda cb: studio.session.ti2i_human_fork(
                             parent_branch=parent_branch,
@@ -908,6 +922,7 @@ def _make_handler(studio: StudioServer):
                             profile=profile,
                             progress=cb,
                         ),
+                        background=True,
                     )
                     return self._send_json({"ok": True})
 
@@ -915,9 +930,10 @@ def _make_handler(studio: StudioServer):
                     branch_id = body.get("branch_id") or None
                     strategy = body.get("strategy", "filmstrip")
                     rounds = int(body.get("rounds", 2))
-                    studio.run_background(
+                    studio.run_job(
                         f"AI taking over ({strategy})...",
                         lambda cb: studio.session.ai_takeover(branch_id=branch_id, strategy=strategy, rounds=rounds, progress=cb),
+                        background=True,
                     )
                     return self._send_json({"ok": True})
 
@@ -927,7 +943,10 @@ def _make_handler(studio: StudioServer):
                     instruction = str(body.get("instruction", "")).strip()
                     if not instruction:
                         return self._send_json({"error": "Please enter an instruction."}, status=400)
-                    draft = studio.session.human_draft(parent_branch, edit_step, instruction, progress=studio.broadcast)
+                    draft = studio.run_job(
+                        "Planning text-to-image draft...",
+                        lambda cb: studio.session.human_draft(parent_branch, edit_step, instruction, progress=cb),
+                    )
                     return self._send_json({"draft": draft, "tree": studio.session.tree})
 
                 if p == "/api/human-rerun-code":
@@ -940,7 +959,7 @@ def _make_handler(studio: StudioServer):
                     parent_branch = str(body["parent_branch"])
                     edit_step = int(body["edit_step"])
                     instruction = str(body.get("instruction", "")).strip()
-                    studio.run_background(
+                    studio.run_job(
                         f"Forking branch at step {edit_step}...",
                         lambda cb: studio.session.human_fork_denoise(
                             parent_branch=parent_branch,
@@ -955,6 +974,7 @@ def _make_handler(studio: StudioServer):
                             sde_region=body.get("sde_region"),
                             progress=cb,
                         ),
+                        background=True,
                     )
                     return self._send_json({"ok": True})
 
