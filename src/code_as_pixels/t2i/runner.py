@@ -54,7 +54,7 @@ def _load_backbone_for_t2i(cfg: T2IConfig, has_precomputed_emb: bool):
         load_denoiser=True,
     )
     bb.cfg = guidance
-    if not has_precomputed_emb and cfg.backbone in ("flux", "sd35"):
+    if not has_precomputed_emb and cfg.backbone == "flux":
         offload_heavy_text_encoders(bb)
     return bb, T
 

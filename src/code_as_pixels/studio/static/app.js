@@ -30,8 +30,6 @@ function backboneLabel(bb) {
   if (k === "qwen") return "Qwen-Image";
   if (k === "longcat") return "LongCat-Image";
   if (k === "flux") return "FLUX.1-dev";
-  if (k === "flux2") return "FLUX.2-dev";
-  if (k === "sd35") return "SD3.5-M";
   return k.toUpperCase();
 }
 
@@ -39,7 +37,7 @@ function backboneShort(bb) {
   const k = String(bb || "flux").toLowerCase();
   if (k === "qwen") return { text: "Qwen", cls: "bb-qwen" };
   if (k === "longcat") return { text: "LongCat", cls: "bb-longcat" };
-  if (k === "flux" || k === "flux2") return { text: "FLUX", cls: "bb-flux" };
+  if (k === "flux") return { text: "FLUX", cls: "bb-flux" };
   return { text: k.toUpperCase(), cls: "bb-other" };
 }
 
@@ -1151,7 +1149,7 @@ function renderHero() {
   }
 
   const bbRank = (c) => {
-    const i = ["flux", "flux2", "qwen", "longcat", "sd35"].indexOf(String(c.backbone || "flux").toLowerCase());
+    const i = ["flux", "qwen", "longcat"].indexOf(String(c.backbone || "flux").toLowerCase());
     return i < 0 ? 9 : i;
   };
   const shownCases = (state.bbFilter === "all"
@@ -2289,7 +2287,7 @@ const BENCH_MODELS = {
   code: ["Code edit only, no diffusion", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
   qwen0: ["Qwen-Image alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
-  flux2: ["FLUX.2 Dev", "open"],
+  longcat0: ["LongCat-Image", "open"],
   qie: ["Qwen-Image-Edit", "tuned"],
   longcat: ["LongCat-Image-Edit", "tuned"],
   step1x: ["Step1X-Edit v1.1", "tuned"],
@@ -2301,6 +2299,7 @@ const BENCH_MODELS = {
   rfinv: ["RF-Inversion", "free"],
   gpt: ["GPT-Image-2", "closed"],
   nano: ["Nano-Banana-Pro", "closed"],
+  nanov1: ["Nano-Banana (same judges)", "closed"],
   nemo: ["Nemotron VisualCreation, GPT-6", "closed"],
   sd35: ["SD3.5-Medium alone", "open"],
   fresh: ["Code edit, fresh noise", "code"],
@@ -2319,19 +2318,19 @@ const BENCH = {
   t2i: {
     fig: "benchT2i", mark: 2, gain: true,
     cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["BizGenEval", 1]],
-    rows: [["", ["qwen", "qwen0", "flux", "flux0", "flux2"]], ["Closed models and agents, as reported", ["gpt", "nano", "nemo"]]],
+    rows: [["", ["qwen", "qwen0", "flux", "flux0", "longcat0"]], ["Closed models and agents, as reported", ["gpt", "nano", "nemo"]]],
     v: {
       qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 34.9],
       qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 2.6],
       flux: [80.87, 68.05, 84.56, 82.3, 78.82, 54.91, 74.5, 43.7],
       flux0: [67.79, 22.72, 83.81, 74.34, 50.9, 44.68, 44.9, 0.2],
-      flux2: [87, null, 87.57, null, 89.26, 53.14, 56.5, 4.9],
+      longcat0: [87, 29.92, 86.8, 81.34, 86.58, 51.35, 61.3, 0.7],
       gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2],
       nano: [78.06, 59, 87.16, null, 77.9, 58.3, 87.6, 76.7],
       nemo: [92.86, 65.43, null, null, 92.53, 54.63, 91.5, 86],
     },
   },
-  // GEditBench v2 is an arena: Elo and win rate come from every pair of the 12 open models, judged on 1,200 samples.
+  // GEditBench v2 is a unified 13-model arena (12 open models + same-judge Nano-Banana), judged on 1,200 samples.
   ti2i: {
     fig: "benchTi2i", mark: 2,
     heads: [["RISEBench++, %", 2], ["GEdit-Bench", 3], ["ImgEdit", 2], ["GEditBench v2", 2]],
@@ -2340,23 +2339,24 @@ const BENCH = {
       ["", ["qwen", "flux", "code"]],
       ["Fine-tuned editors", ["qie", "longcat", "step1x", "kontext", "omnigen2"]],
       ["Training-free samplers on FLUX.1-dev", ["flowedit", "ode", "sdedit", "rfinv"]],
-      ["Closed models, as reported", ["gpt", "nano"]],
+      ["Closed models", ["gpt", "nano", "nanov1"]],
     ],
     v: {
-      qwen: [36.7, 76.87, 7.22, 6.905, 6.885, 3.8, 3.822, 1096.5, 63.6],
-      flux: [34.7, 74.76, 6.861, 6.859, 6.611, 3.769, 3.78, 1092.6, 63.1],
-      code: [31.6, 70.58, 6.381, 6.677, 6.056, 3.243, 3.217, 1062.7, 58.9],
-      qie: [11.7, 48.98, 7.308, 7.142, 7.1, 3.883, 3.885, 1078.8, 61.2],
-      longcat: [9.3, 48.08, 7.299, 7.079, 7.091, 3.98, 4.042, 1082.7, 61.7],
-      step1x: [7.5, 45.52, 6.839, 6.983, 6.706, 3.647, 3.658, 1026.6, 53.6],
-      kontext: [10.1, 46.25, 5.848, 6.9, 5.75, 3.719, 3.715, 1055.4, 57.8],
-      omnigen2: [4.4, 36.07, 5.826, 6.831, 5.804, 3.401, 3.329, 994.1, 48.9],
-      flowedit: [10.3, 49.55, 5.021, 7.215, 5.304, 3.384, 3.41, 931.6, 39.9],
-      ode: [8.8, 47.23, 4.919, 7.372, 5.64, 3.433, 3.429, 800.9, 23.2],
-      sdedit: [8.1, 42.8, 2.608, 7.303, 3.105, 2.938, 2.864, 917.6, 37.9],
-      rfinv: [7.3, 45.83, 4.583, 7.345, 5.1, 3.271, 3.234, 860.5, 30.3],
+      qwen: [36.7, 76.87, 7.22, 6.905, 6.885, 3.8, 3.822, 1087.6, 62.3],
+      flux: [34.7, 74.76, 6.861, 6.859, 6.611, 3.769, 3.78, 1084.2, 61.8],
+      code: [31.6, 70.58, 6.381, 6.677, 6.056, 3.243, 3.217, 1057.0, 58.0],
+      qie: [11.7, 48.98, 7.308, 7.142, 7.1, 3.883, 3.885, 1069.2, 59.7],
+      longcat: [9.3, 48.08, 7.299, 7.079, 7.091, 3.98, 4.042, 1073.1, 60.3],
+      step1x: [7.5, 45.52, 6.839, 6.983, 6.706, 3.647, 3.658, 1018.0, 52.3],
+      kontext: [10.1, 46.25, 5.848, 6.9, 5.75, 3.719, 3.715, 1046.8, 56.5],
+      omnigen2: [4.4, 36.07, 5.826, 6.831, 5.804, 3.401, 3.329, 985.4, 47.6],
+      flowedit: [10.3, 49.55, 5.021, 7.215, 5.304, 3.384, 3.41, 923.0, 38.7],
+      ode: [8.8, 47.23, 4.919, 7.372, 5.64, 3.433, 3.429, 794.4, 22.6],
+      sdedit: [8.1, 42.8, 2.608, 7.303, 3.105, 2.938, 2.864, 909.7, 36.9],
+      rfinv: [7.3, 45.83, 4.583, 7.345, 5.1, 3.271, 3.234, 853.5, 29.5],
       gpt: [47.8, null, 9.31, 8.296, 8.657, 4.665, null, null, null],
       nano: [54.6, null, 8.927, 8.129, 8.253, 4.455, null, null, null],
+      nanov1: [23.5, 64.58, 6.617, 6.859, 6.447, 3.979, 4.006, 1098.1, 63.7],
     },
   },
   // Ablations keep the paper's row order: each row is one variant of the same run.

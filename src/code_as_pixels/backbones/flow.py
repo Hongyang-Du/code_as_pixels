@@ -1,8 +1,8 @@
-"""White-box Flow Matching backbones (FLUX.1-dev, SD3.5-Medium, Qwen-Image) with checkpoint access and re-entry.
+"""White-box Flow Matching backbones (FLUX.1-dev, Qwen-Image, LongCat-Image) with checkpoint access and re-entry.
 
 Convention:
     sigma in [0, 1], sigma = 1 is pure noise, x_t = (1 - sigma) * x_0 + sigma * eps, v = eps - x_0.
-    Latents are kept unpacked [1, 16, H/8, W/8] in float32 (or bfloat16 for exact Qwen-Image scheduler parity).
+    Latents are kept unpacked [1, 16, H/8, W/8] in float32 (or bfloat16 for exact scheduler parity).
 """
 
 from __future__ import annotations
@@ -20,8 +20,6 @@ DEFAULT_MODEL_REPOS: dict[str, str] = {
     "flux": "black-forest-labs/FLUX.1-dev",
     "qwen": "Qwen/Qwen-Image",
     "longcat": "meituan-longcat/LongCat-Image",
-    "sd35": "stabilityai/stable-diffusion-3.5-medium",
-    "flux2": "black-forest-labs/FLUX.2-dev",
 }
 
 
@@ -84,7 +82,7 @@ def vel_cfg(bb: "FlowBackbone", x: torch.Tensor, sigma: float, cond: dict, cfg: 
 
 
 def encode_text_lowvram(bb: "FlowBackbone", prompt: str) -> dict:
-    """Encode prompt while keeping heavy T5 text encoders on CPU between calls (saves ~10GB VRAM on FLUX/SD3.5)."""
+    """Encode prompt while keeping heavy T5 text encoders on CPU between calls (saves ~10GB VRAM on FLUX)."""
     tes = [getattr(bb.pipe, name, None) for name in ("text_encoder_2", "text_encoder_3")]
     tes = [m for m in tes if m is not None]
     for m in tes:
@@ -99,7 +97,7 @@ def encode_text_lowvram(bb: "FlowBackbone", prompt: str) -> dict:
 
 
 def offload_heavy_text_encoders(bb: "FlowBackbone") -> None:
-    """Offload secondary/tertiary text encoders (e.g. FLUX/SD3.5 T5-XXL) to CPU."""
+    """Offload secondary/tertiary text encoders (e.g. FLUX T5-XXL) to CPU."""
     moved = False
     for name in ("text_encoder_2", "text_encoder_3"):
         m = getattr(bb.pipe, name, None)
@@ -111,11 +109,11 @@ def offload_heavy_text_encoders(bb: "FlowBackbone") -> None:
 
 
 class FlowBackbone:
-    """White-box wrapper around frozen FLUX.1-dev or SD3.5-Medium pipelines."""
+    """White-box wrapper around frozen FLUX.1-dev (and base class for Qwen-Image & LongCat-Image)."""
 
     def __init__(
         self,
-        kind: str,
+        kind: str = "flux",
         device: str = "cuda",
         height: int = 1024,
         width: int = 1024,
@@ -133,14 +131,7 @@ class FlowBackbone:
         if not load_denoiser:
             skip.update(transformer=None, vae=None)
 
-        if kind == "sd35":
-            from diffusers import StableDiffusion3Pipeline
-
-            if not load_text_encoders:
-                skip.update(text_encoder=None, text_encoder_2=None, text_encoder_3=None)
-            self.pipe = StableDiffusion3Pipeline.from_pretrained(model_src, torch_dtype=dt, **skip).to(device)
-            self.default_steps, self.cfg = 40, 4.5
-        elif kind == "flux":
+        if kind == "flux":
             from diffusers import FluxPipeline
 
             if not load_text_encoders:
@@ -148,7 +139,7 @@ class FlowBackbone:
             self.pipe = FluxPipeline.from_pretrained(model_src, torch_dtype=dt, **skip).to(device)
             self.default_steps, self.cfg = 28, 3.5
         else:
-            raise ValueError(f"Unsupported FlowBackbone kind: {kind!r}")
+            raise ValueError(f"Unsupported FlowBackbone kind: {kind!r}. Choose from: flux, qwen, longcat.")
 
         self.pipe.set_progress_bar_config(disable=True)
         self.vae = self.pipe.vae
@@ -171,25 +162,12 @@ class FlowBackbone:
             return QwenImageBackbone(**kw)
         if kind == "longcat":
             return LongCatImageBackbone(**kw)
-        if kind == "flux2":
-            from .flux2 import Flux2Backbone
-
-            return Flux2Backbone(**kw)  # type: ignore[return-value]
         return cls(kind, **kw)
 
     # ---------- conditioning / schedule ----------
     @torch.no_grad()
     def encode_text(self, prompt: str) -> dict:
         p = self.pipe
-        if self.kind == "sd35":
-            pe, npe, ppe, nppe = p.encode_prompt(
-                prompt=prompt,
-                prompt_2=None,
-                prompt_3=None,
-                do_classifier_free_guidance=True,
-                device=self.device,
-            )
-            return dict(pe=torch.cat([npe, pe]), ppe=torch.cat([nppe, ppe]))
         pe, ppe, tids = p.encode_prompt(prompt=prompt, prompt_2=None, device=self.device)
         return dict(pe=pe, ppe=ppe, tids=tids)
 
@@ -197,18 +175,15 @@ class FlowBackbone:
         from diffusers.pipelines.flux.pipeline_flux import calculate_shift
 
         sch = self.pipe.scheduler
-        if self.kind == "flux":
-            seq = (self.lat_hw[0] // 2) * (self.lat_hw[1] // 2)
-            mu = calculate_shift(
-                seq,
-                sch.config.get("base_image_seq_len", 256),
-                sch.config.get("max_image_seq_len", 4096),
-                sch.config.get("base_shift", 0.5),
-                sch.config.get("max_shift", 1.15),
-            )
-            sch.set_timesteps(sigmas=np.linspace(1.0, 1 / T, T), mu=mu, device=self.device)
-        else:
-            sch.set_timesteps(T, device=self.device)
+        seq = (self.lat_hw[0] // 2) * (self.lat_hw[1] // 2)
+        mu = calculate_shift(
+            seq,
+            sch.config.get("base_image_seq_len", 256),
+            sch.config.get("max_image_seq_len", 4096),
+            sch.config.get("base_shift", 0.5),
+            sch.config.get("max_shift", 1.15),
+        )
+        sch.set_timesteps(sigmas=np.linspace(1.0, 1 / T, T), mu=mu, device=self.device)
         return [float(s) for s in sch.sigmas.cpu()]  # length T+1, last = 0
 
     def init_noise(self, seed: int) -> torch.Tensor:
@@ -227,19 +202,6 @@ class FlowBackbone:
     @torch.no_grad()
     def velocity(self, x: torch.Tensor, sigma: float, cond: dict) -> torch.Tensor:
         p, dt = self.pipe, torch.bfloat16
-        if self.kind == "sd35":
-            xi = torch.cat([x, x]).to(dt)
-            t = torch.full((2,), sigma * 1000.0, device=self.device, dtype=torch.float32)
-            out = p.transformer(
-                hidden_states=xi,
-                timestep=t,
-                encoder_hidden_states=cond["pe"],
-                pooled_projections=cond["ppe"],
-                return_dict=False,
-            )[0].float()
-            u, c = out.chunk(2)
-            return u + self.cfg * (c - u)
-
         H, W = self.lat_hw
         packed = p._pack_latents(x.to(dt), 1, 16, H, W)
         ids = p._prepare_latent_image_ids(1, H // 2, W // 2, self.device, dt)

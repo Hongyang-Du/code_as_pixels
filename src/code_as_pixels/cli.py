@@ -340,7 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_t2i.add_argument("--prompt", default="", help="Single text prompt to generate")
     p_t2i.add_argument("--manifest", type=Path, default=None, help="Batch JSONL file with {'prompt': ...} lines")
     p_t2i.add_argument("--out", type=Path, required=True, help="Output directory")
-    p_t2i.add_argument("--backbone", choices=("flux", "qwen", "longcat", "sd35", "flux2"), default="flux")
+    p_t2i.add_argument("--backbone", choices=("flux", "qwen", "longcat"), default="flux")
     p_t2i.add_argument("--strategy", choices=("filmstrip", "adaptive", "multi-proposal"), default="filmstrip")
     p_t2i.add_argument("--model-path", default=None, help="Optional local path or HF repo override for the backbone")
     p_t2i.add_argument("--height", type=int, default=0, help="Output height (0 = backbone default)")
@@ -394,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dl.add_argument(
         "models",
         nargs="+",
-        help="Model aliases (flux, qwen, longcat, sd35, flux2, all) or explicit HuggingFace repo IDs",
+        help="Model aliases (flux, qwen, longcat, all) or explicit HuggingFace repo IDs",
     )
     p_dl.add_argument("--cache-dir", default=None, help="Optional HuggingFace cache directory (defaults to HF_HOME)")
     p_dl.add_argument("--local-dir", default=None, help="Optional directory to materialize standalone model folders")
@@ -416,7 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--demo", action="store_true", help="Populate session with the built-in interactive T2I + TI2I demo gallery")
     p_st.add_argument("--host", default="127.0.0.1")
     p_st.add_argument("--port", type=int, default=7860)
-    p_st.add_argument("--backbone", choices=("flux", "qwen", "longcat", "sd35", "flux2"), default="flux")
+    p_st.add_argument("--backbone", choices=("flux", "qwen", "longcat"), default="flux")
     p_st.add_argument("--model-path", default=None)
     p_st.add_argument("--height", type=int, default=0)
     p_st.add_argument("--width", type=int, default=0)

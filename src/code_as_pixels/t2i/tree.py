@@ -200,7 +200,7 @@ class TrajectoryTreeSession:
                 load_denoiser=True,
             )
             bb.cfg = guidance
-            if self.cfg.backbone in ("flux", "sd35"):
+            if self.cfg.backbone == "flux":
                 offload_heavy_text_encoders(bb)
             self._bb = bb
         return self._bb
@@ -208,8 +208,8 @@ class TrajectoryTreeSession:
     def switch_backbone(self, kind: str) -> str:
         """Switch active frozen diffusion backbone (releases previous model from GPU if loaded)."""
         kind = kind.lower().strip()
-        if kind not in ("flux", "qwen", "longcat", "sd35", "flux2"):
-            raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat, sd35, flux2.")
+        if kind not in ("flux", "qwen", "longcat"):
+            raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat.")
         if kind != self.cfg.backbone:
             with self._gpu_lock:
                 self.cfg.backbone = kind

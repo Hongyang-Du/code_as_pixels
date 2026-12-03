@@ -2,7 +2,7 @@
 
 **Closed-Loop Programmatic Pixel Control for Frozen Flow-Matching Text-to-Image (T2I) and Image Editing (TI2I) Models.**
 
-A vision-language agent inspects intermediate denoising trajectories or source images, writes short sandboxed Python (`PIL` / `numpy` / `cv2` / NPR primitives) programs that edit pixels directly, and steers a **frozen** flow-matching model (**`FLUX.1-dev`**, **`Qwen-Image`**, **`LongCat-Image`**, `SD3.5-Medium`, or `FLUX.2-dev`) to render photorealistic or stylized results — with **zero model fine-tuning**.
+A vision-language agent inspects intermediate denoising trajectories or source images, writes short sandboxed Python (`PIL` / `numpy` / `cv2` / NPR primitives) programs that edit pixels directly, and steers a **frozen** flow-matching model (**`FLUX.1-dev`**, **`Qwen-Image`**, or **`LongCat-Image`**) to render photorealistic or stylized results — with **zero model fine-tuning**.
 
 > **Highlights**
 > - [x] Unified T2I & TI2I codebase and CLI (`code-as-pixels`) supporting **`flux`**, **`qwen`**, and **`longcat`** backbones
@@ -14,7 +14,7 @@ A vision-language agent inspects intermediate denoising trajectories or source i
 ## How It Works
 
 ### 1. Text-to-Image (`t2i`) — Mid-Trajectory Rewind & Masked Re-Entry
-1. Run one standard Euler ODE pass with a frozen flow-matching model (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`, `SD3.5-Medium`, or `FLUX.2-dev`), caching intermediate latent states $(x_k, v_k)$ and one-step denoised previews $\hat{x}_0 = x_k - \sigma_k v_k$ along a **filmstrip** (default steps `15, 25, 34, 42` + final step `50`).
+1. Run one standard Euler ODE pass with a frozen flow-matching model (`FLUX.1-dev`, `Qwen-Image`, or `LongCat-Image`), caching intermediate latent states $(x_k, v_k)$ and one-step denoised previews $\hat{x}_0 = x_k - \sigma_k v_k$ along a **filmstrip** (default steps `15, 25, 34, 42` + final step `50`).
 2. A VLM controller inspects the filmstrip against the prompt (object presence, exact counts, attribute/color binding, spatial relations).
 3. If a defect exists, the VLM selects an `edit_step` and `reentry_step`, authors a sandboxed `edit_image(img)` Python script that fixes the preview pixels directly, and chooses re-entry noise controls (`eps_mode`: `fresh` / `reuse`, `sde_steps`, `eta`, `sde_region`).
 4. The edited preview is re-encoded and injected via **masked latent re-entry**, preserving untouched regions while re-denoising to completion (up to 2 closed-loop rewind rounds).
@@ -66,8 +66,6 @@ code-as-pixels check
 | `flux` | [`black-forest-labs/FLUX.1-dev`](https://huggingface.co/black-forest-labs/FLUX.1-dev) | T2I, TI2I | 1024 px / 50 (T2I), 28 (TI2I) | ~32 GB (T5 auto-offloaded) | Gated (accept license + `HF_TOKEN`) |
 | `qwen` | [`Qwen/Qwen-Image`](https://huggingface.co/Qwen/Qwen-Image) | T2I, TI2I | 1024 px / 50 (T2I), 40 (TI2I) | 48 GB (auto CPU/GPU swap) or 80 GB | Public |
 | `longcat` | [`meituan-longcat/LongCat-Image`](https://huggingface.co/meituan-longcat/LongCat-Image) | T2I, TI2I | 1024 px / 50 (T2I), 40 (TI2I) | ~32 GB (auto swap <36 GB) | Public |
-| `sd35` | [`stabilityai/stable-diffusion-3.5-medium`](https://huggingface.co/stabilityai/stable-diffusion-3.5-medium) | T2I | 512 px / 40 | ~16 GB | Gated (accept license + `HF_TOKEN`) |
-| `flux2` | [`black-forest-labs/FLUX.2-dev`](https://huggingface.co/black-forest-labs/FLUX.2-dev) | T2I | 1024 px / 50 | 80 GB | Gated (accept license + `HF_TOKEN`) |
 
 > **Low-VRAM auto-swapping:** `QwenImageBackbone` (< 65 GB VRAM) and `LongCatImageBackbone` (< 36 GB VRAM) automatically swap `text_encoder` and `transformer` at the component level so they run cleanly on 32–48 GB GPUs. Set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` on 48 GB GPUs.
 
@@ -90,8 +88,6 @@ To point `code-as-pixels` to local model directories (or offline snapshots), pas
 export CAP_MODEL_FLUX=/path/to/models/flux
 export CAP_MODEL_QWEN=/path/to/models/qwen
 export CAP_MODEL_LONGCAT=/path/to/models/longcat
-export CAP_MODEL_SD35=/path/to/models/sd35
-export CAP_MODEL_FLUX2=/path/to/models/flux2
 ```
 
 ### 2. Vision-Language Agent Backend
@@ -273,7 +269,7 @@ wait
 from code_as_pixels.t2i import T2IConfig, run_t2i_single
 from code_as_pixels.ti2i import TI2IConfig, run_ti2i_single
 
-# Text-to-Image (supports backbone="flux" | "qwen" | "longcat" | "sd35" | "flux2")
+# Text-to-Image (supports backbone="flux" | "qwen" | "longcat")
 run_t2i_single(
     prompt="A green teacup on top of a yellow hardcover book beside two red apples",
     out_dir="outputs/api_t2i",
@@ -297,7 +293,7 @@ run_ti2i_single(
 code_as_pixels/
 ├── src/code_as_pixels/
 │   ├── cli.py                 # Unified CLI entrypoint (`code-as-pixels`)
-│   ├── backbones/             # Frozen white-box flow backbones (FLUX.1-dev, Qwen-Image, LongCat-Image, SD3.5, FLUX.2-dev)
+│   ├── backbones/             # Frozen white-box flow backbones (FLUX.1-dev, Qwen-Image, LongCat-Image)
 │   ├── vlm/                   # Structured VLM client (OpenAI Responses API + hardened Codex CLI) & USD Budget
 │   ├── sandbox/               # AST-validated subprocess runner, region masks, OpenCV semantic masks, NPR style_filters
 │   ├── t2i/                   # T2I ODE/SDE engine, filmstrip/adaptive/multi-proposal strategies, T2I & TI2I trajectory tree
@@ -318,4 +314,4 @@ code_as_pixels/
 
 ## License
 
-Released under the [MIT License](LICENSE). Pretrained diffusion backbones (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`, `SD3.5-Medium`, `FLUX.2-dev`) and evaluation benchmarks remain subject to their respective licenses.
+Released under the [MIT License](LICENSE). Pretrained diffusion backbones (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`) and evaluation benchmarks remain subject to their respective licenses.

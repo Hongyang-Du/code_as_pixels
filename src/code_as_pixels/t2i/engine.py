@@ -20,8 +20,6 @@ T2I_BACKBONE_DEFAULTS: dict[str, dict] = {
     "flux": dict(height=1024, width=1024, steps=50, guidance=3.5),
     "qwen": dict(height=1024, width=1024, steps=50, guidance=4.0),
     "longcat": dict(height=1024, width=1024, steps=50, guidance=4.5),
-    "sd35": dict(height=512, width=512, steps=40, guidance=4.5),
-    "flux2": dict(height=1024, width=1024, steps=50, guidance=4.0),
 }
 
 FRESH_SEED_BASE = 10_000_000
@@ -168,8 +166,6 @@ def euler_sample(
             if sde_mask is not None:
                 e2 = sde_mask * e2 + (1.0 - sde_mask) * e
             x = (1.0 - sn) * x0 + sn * e2
-            if bb.kind == "flux2":
-                x = x.to(torch.bfloat16).float()
         else:
             x = bb.euler_step(x, v, s, sn)
     return x, None, caps
