@@ -114,6 +114,8 @@ img{display:block;max-width:100%}
   .tz-main .tz-cap{margin-top:14px}
   .tz-stats{grid-column:2;grid-row:1;display:grid;padding:20px 24px}
   .tz-charts{align-content:space-between}
+  /* twelve rows in the height of the picture beside them */
+  .tc-row{min-height:23px}
 }
 @media (prefers-reduced-motion:reduce){.tc i{transition:none}}
 .bench-tip{position:fixed;z-index:60;left:0;top:0;padding:10px 14px;border-radius:14px;background:rgba(29,29,31,.94);color:#fff;font:400 15px/1.4 var(--text);text-align:left;white-space:nowrap;box-shadow:var(--lift);pointer-events:none;opacity:0;transition:opacity .15s var(--ease)}

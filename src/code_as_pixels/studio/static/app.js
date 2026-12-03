@@ -2320,11 +2320,12 @@ const lb = { items: [], idx: 0 };
 
 // Every model the paper compares, as [row label, kind, shorter label for the teaser chart]. Kinds: ours; code (ours with part of the method switched off);
 // open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev);
-// closed (closed models and agent systems, as their own papers report them: listed apart and never ranked).
+// closed (closed models: listed apart, and ranked only in a table where they were scored by the same judges as the rest).
 const BENCH_MODELS = {
   qwen: ["Code as Pixels, Qwen-Image", "ours", "Ours, Qwen-Image"],
   flux: ["Code as Pixels, FLUX.1-dev", "ours", "Ours, FLUX.1-dev"],
-  code: ["Code edit only, no diffusion", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
+  lcat: ["Code as Pixels, LongCat-Image", "ours", "Ours, LongCat-Image"],
+  code: ["Code edit only (GPT\u20116.2\u00a0Sol)", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
   qwen0: ["Qwen-Image alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
   longcat0: ["LongCat-Image", "open"],
@@ -2339,8 +2340,7 @@ const BENCH_MODELS = {
   rfinv: ["RF-Inversion", "free"],
   gpt: ["GPT-Image-2", "closed"],
   nano: ["Nano-Banana-Pro", "closed"],
-  nanov1: ["Nano-Banana (same judges)", "closed"],
-  nemo: ["Nemotron VisualCreation, GPT-6", "closed"],
+  nanov1: ["Nano-Banana", "closed"],
   sd35: ["SD3.5-Medium alone", "open"],
   fresh: ["Code edit, fresh noise", "code"],
   sde: ["Code edit, fresh noise + SDE", "code"],
@@ -2352,13 +2352,13 @@ const BENCH_MODELS = {
 // The frozen model each of ours runs on: its gain over that model alone is printed under its score.
 const BENCH_BASE = { qwen: "qwen0", flux: "flux0" };
 // One table each. cols are [heading, decimals]; heads group the columns as [heading, span]; rows are [group label, models];
-// v holds one score per column, null where none is reported. mark is how many places are marked among the models that are
-// not closed: the best in bold, and with 2 the second underlined.
+// v holds one score per column, null where none is reported. mark is how many places are marked, the best in bold and with 2
+// the second underlined: among the models that are not closed, or with all set among every model in the table.
 const BENCH = {
   t2i: {
     fig: "benchT2i", mark: 2, gain: true,
     cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["BizGenEval", 1]],
-    rows: [["", ["qwen", "qwen0", "flux", "flux0", "longcat0"]], ["Closed models and agents, as reported", ["gpt", "nano", "nemo"]]],
+    rows: [["", ["qwen", "qwen0", "flux", "flux0", "longcat0"]], ["Closed models, as reported and not ranked", ["gpt", "nano"]]],
     v: {
       qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 34.9],
       qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 2.6],
@@ -2367,36 +2367,35 @@ const BENCH = {
       longcat0: [87, 29.92, 86.8, 81.34, 86.58, 51.35, 61.3, 0.7],
       gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2],
       nano: [78.06, 59, 87.16, null, 77.9, 58.3, 87.6, 76.7],
-      nemo: [92.86, 65.43, null, null, 92.53, 54.63, 91.5, 86],
     },
   },
-  // GEditBench v2 is a unified 13-model arena (12 open models + same-judge Nano-Banana), judged on 1,200 samples.
+  // All 14 models are scored by the same judges, Nano-Banana included, so all of them are ranked. GEditBench v2 is one
+  // 14-model arena on 1,200 samples.
   ti2i: {
-    fig: "benchTi2i", mark: 2,
-    heads: [["RISEBench++, %", 2], ["GEdit-Bench", 3], ["ImgEdit", 2], ["GEditBench v2", 2]],
-    cols: [["Accuracy", 2], ["Score", 2], ["Semantic", 3], ["Quality", 3], ["Overall", 3], ["Macro", 3], ["Micro", 3], ["Elo", 1], ["Wins, %", 1]],
+    fig: "benchTi2i", mark: 2, all: true,
+    heads: [["GEditBench v2", 2], ["RISEBench++, %", 2], ["ImgEdit-Bench", 2], ["GEdit-Bench v1", 3]],
+    cols: [["Elo", 1], ["Wins, %", 1], ["Accuracy", 2], ["Score", 2], ["Macro", 3], ["Micro", 3], ["Semantic", 3], ["Quality", 3], ["Overall", 3]],
     rows: [
-      ["", ["qwen", "flux", "code"]],
+      ["", ["qwen", "flux", "lcat", "code"]],
       ["Fine-tuned editors", ["qie", "longcat", "step1x", "kontext", "omnigen2"]],
       ["Training-free samplers on FLUX.1-dev", ["flowedit", "ode", "sdedit", "rfinv"]],
-      ["Closed models", ["gpt", "nano", "nanov1"]],
+      ["Closed model, same judges", ["nanov1"]],
     ],
     v: {
-      qwen: [36.7, 76.87, 7.22, 6.905, 6.885, 3.8, 3.822, 1087.6, 62.3],
-      flux: [34.7, 74.76, 6.861, 6.859, 6.611, 3.769, 3.78, 1084.2, 61.8],
-      code: [31.6, 70.58, 6.381, 6.677, 6.056, 3.243, 3.217, 1057.0, 58.0],
-      qie: [11.7, 48.98, 7.308, 7.142, 7.1, 3.883, 3.885, 1069.2, 59.7],
-      longcat: [9.3, 48.08, 7.299, 7.079, 7.091, 3.98, 4.042, 1073.1, 60.3],
-      step1x: [7.5, 45.52, 6.839, 6.983, 6.706, 3.647, 3.658, 1018.0, 52.3],
-      kontext: [10.1, 46.25, 5.848, 6.9, 5.75, 3.719, 3.715, 1046.8, 56.5],
-      omnigen2: [4.4, 36.07, 5.826, 6.831, 5.804, 3.401, 3.329, 985.4, 47.6],
-      flowedit: [10.3, 49.55, 5.021, 7.215, 5.304, 3.384, 3.41, 923.0, 38.7],
-      ode: [8.8, 47.23, 4.919, 7.372, 5.64, 3.433, 3.429, 794.4, 22.6],
-      sdedit: [8.1, 42.8, 2.608, 7.303, 3.105, 2.938, 2.864, 909.7, 36.9],
-      rfinv: [7.3, 45.83, 4.583, 7.345, 5.1, 3.271, 3.234, 853.5, 29.5],
-      gpt: [47.8, null, 9.31, 8.296, 8.657, 4.665, null, null, null],
-      nano: [54.6, null, 8.927, 8.129, 8.253, 4.455, null, null, null],
-      nanov1: [23.5, 64.58, 6.617, 6.859, 6.447, 3.979, 4.006, 1098.1, 63.7],
+      qwen: [1079.7, 61.1, 36.7, 76.87, 3.8, 3.822, 7.22, 6.905, 6.885],
+      flux: [1076.7, 60.7, 34.7, 74.76, 3.769, 3.78, 6.861, 6.859, 6.611],
+      lcat: [1095.0, 63.2, 36.6, 75.78, 3.942, 4.015, 7.098, 6.991, 6.892],
+      code: [1049.1, 56.8, 31.6, 70.58, 3.243, 3.217, 6.381, 6.677, 6.056],
+      qie: [1061.7, 58.6, 11.7, 48.98, 3.883, 3.885, 7.308, 7.142, 7.1],
+      longcat: [1065.5, 59.1, 9.3, 48.08, 3.98, 4.042, 7.299, 7.079, 7.091],
+      step1x: [1009.5, 51.1, 7.5, 45.52, 3.647, 3.658, 6.839, 6.983, 6.706],
+      kontext: [1039.3, 55.4, 10.1, 46.25, 3.719, 3.715, 5.848, 6.9, 5.75],
+      omnigen2: [978.2, 46.6, 4.4, 36.07, 3.401, 3.329, 5.826, 6.831, 5.804],
+      flowedit: [915.8, 37.8, 10.3, 49.55, 3.384, 3.41, 5.021, 7.215, 5.304],
+      ode: [788.9, 22.2, 8.8, 47.23, 3.433, 3.429, 4.919, 7.372, 5.64],
+      sdedit: [903.3, 36.1, 8.1, 42.8, 2.938, 2.864, 2.608, 7.303, 3.105],
+      rfinv: [847.2, 28.9, 7.3, 45.83, 3.271, 3.234, 4.583, 7.345, 5.1],
+      nanov1: [1090.1, 62.6, 23.5, 64.58, 3.979, 4.006, 6.617, 6.859, 6.447],
     },
   },
   // Ablations keep the paper's row order: each row is one variant of the same run.
@@ -2431,7 +2430,7 @@ function benchTable(key) {
   const t = BENCH[key];
   const ids = t.rows.flatMap((g) => g[1]);
   const marks = t.cols.map((_, c) => {
-    const vals = new Set(ids.filter((id) => BENCH_MODELS[id][1] !== "closed").map((id) => t.v[id][c]).filter((v) => v !== null));
+    const vals = new Set(ids.filter((id) => t.all || BENCH_MODELS[id][1] !== "closed").map((id) => t.v[id][c]).filter((v) => v !== null));
     return vals.size > 1 ? [...vals].sort((a, b) => b - a).slice(0, t.mark) : [];
   });
   // The first column of each benchmark, so the groups stand apart.
@@ -2450,7 +2449,7 @@ function benchTable(key) {
     const cells = t.cols.map(([, d], c) => {
       const v = t.v[id][c];
       if (v === null) return `<td${cls(c)}><span class="bt-na" aria-label="Not reported">–</span></td>`;
-      const place = kind === "closed" ? -1 : marks[c].indexOf(v);
+      const place = kind === "closed" && !t.all ? -1 : marks[c].indexOf(v);
       const num = benchNum(v, d);
       const gain = base && t.v[base][c] !== null ? `<small>${v >= t.v[base][c] ? "+" : ""}${benchNum(v - t.v[base][c], d)}</small>` : "";
       return `<td${cls(c)}>${place === 0 ? `<b>${num}</b>` : place === 1 ? `<u>${num}</u>` : num}${gain}</td>`;
@@ -2465,7 +2464,7 @@ function benchTable(key) {
 // The teaser's two charts, drawn from the tables: a frozen model alone and with the code, on the benchmarks where the code
 // adds the most to FLUX.1-dev, and the leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
 // The rows stay put when the backbone is switched, so only the bars move.
-const TOP = { models: [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]], benchmarks: 5, editors: 6, zero: 1000 };
+const TOP = { models: [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]], benchmarks: 5, editors: 7, zero: 1000 };
 
 function benchTopModel(ours) {
   const t = BENCH.t2i;
@@ -2517,7 +2516,7 @@ function benchTop() {
     + `<div class="tc tc-g"><h2>Text to image${seg}</h2><p><span class="k-rest"><i></i><span></span></span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
     + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, from the average of ${TOP.zero}</p>${elo}</div></div>`;
 
-  const WIN = e.cols.length - 1;
+  const WIN = e.cols.findIndex(([name]) => name === "Wins, %");
   for (const el of box.querySelectorAll('[data-tip^="elo:"]')) {
     const id = el.dataset.tip.split(":")[1];
     bench.tips.set(el, [[benchNum(e.v[id][ELO], 1), BENCH_MODELS[id][0]], [`${benchNum(e.v[id][WIN], 1)}%`, "of its matches won"]]);
@@ -3231,6 +3230,7 @@ function loadGithubStars() {
 document.addEventListener("DOMContentLoaded", () => {
   document.body.classList.toggle("studio-app", IS_STUDIO_APP);
   if (IS_STUDIO_APP) {
+    document.title = "Code as Pixels";
     for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench"]) {
       const el = $(id);
       if (el) el.hidden = true;
