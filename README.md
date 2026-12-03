@@ -22,7 +22,7 @@
 
 <p>
   <a href="https://hongyang-du.github.io/code_as_pixels/">
-    <img src="https://img.shields.io/badge/Interactive%20Blog-Explore%2024%20Trajectories-0071e3?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Interactive Blog"/>
+    <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Interactive Blog"/>
   </a>
   <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?style=for-the-badge&logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
   <a href="#model--vlm-setup">
@@ -38,12 +38,12 @@
 </p>
 
 <a href="https://hongyang-du.github.io/code_as_pixels/">
-  <img src="assets/teaser.gif" alt="Code as Pixels animated teaser: coding agent rewinds FLUX.1-dev trajectory and removes an extra 5th sheep via Python" width="880"/>
+  <img src="assets/pipeline.png" alt="Code as Pixels overview: Text-to-Image rewind and Image Editing flow rendering" width="920"/>
 </a>
 
 <p>
   <sub>
-    Click the animation to explore 24 interactive T2I &amp; TI2I trajectories on the <a href="https://hongyang-du.github.io/code_as_pixels/"><strong>Project Blog</strong></a>.
+    Explore interactive animations, the live <code>λ</code> sampler dial, and 24 full trajectories on the <a href="https://hongyang-du.github.io/code_as_pixels/"><strong>Project Blog</strong></a>.
   </sub>
 </p>
 
@@ -51,70 +51,25 @@
 
 ---
 
-## Highlights
+## Overview
 
-- **Unified T2I & TI2I Framework (`code-as-pixels`)**: One closed-loop programmatic pixel-control engine over three frozen flow-matching backbones — **`FLUX.1-dev`**, **`Qwen-Image`**, and **`LongCat-Image`** — with zero weight updates.
-- **Full `with flowedit_fresh` 4-Knob Flow Renderer**: Unifies fresh-noise contrastive **`flowedit_fresh`**, continuous **`unified_lambda`** (SDEdit $\leftrightarrow$ FlowEdit), and lossless **`code_only`** rendering with per-backbone calibrated schedules and OpenCV semantic masking.
-- **Interactive Trajectory Tree Studio (`code-as-pixels studio`)**: Built with the same editorial visualizer as our [project blog](https://hongyang-du.github.io/code_as_pixels/) — switch T2I/TI2I & backbones live, upload images, watch AI branches grow, steer any step or branch with your own prompt & editable Python code, and export standalone offline HTML.
+**Code as Pixels** (`code-as-pixels`) is a unified, zero-training closed-loop control framework for frozen flow-matching models (**`FLUX.1-dev`**, **`Qwen-Image`**, and **`LongCat-Image`**) across both **Text-to-Image (T2I)** and **Instruction-Guided Image Editing (TI2I)**:
 
----
-
-## How It Works
-
-<p align="center">
-  <img src="assets/hero_pipeline.png" alt="Code as Pixels pipeline for Text-to-Image rewind and Image Editing flow rendering" width="960"/>
-</p>
-
-| Task | Closed-Loop Mechanism | Key Controls |
-| :--- | :--- | :--- |
-| **Text-to-Image (`t2i`)** | Runs one Euler pass caching intermediate $(x_k, v_k)$ and previews $\hat{x}_0 = x_k - \sigma_k v_k$ along a filmstrip (`steps 15, 25, 34, 42` + final). When a defect appears (count, layout, color, wrong object), the VLM writes a sandboxed `edit_image(img)` Python script and **rewinds via masked latent re-entry** (up to 2 rounds). | `edit_step`, `reentry_step`, `eps_mode` (`fresh` / `reuse`), `sde_steps`, `eta` |
-| **Image Editing (`ti2i`)** | Examines the source image + instruction, selects a semantic region mask (`draft_mask`, `global`, `head_soft_mask`, `person_soft_mask`, `bg_only_keep_person`), optionally authors a 2D Python pixel draft (`PIL`/`cv2` + deterministic NPR `style_filters`), renders via the frozen flow model, and iterates up to 3 review rounds (`ACCEPT`, `TUNE_SAMPLER`, `REVISE_CODE_AND_RERUN`, `CHAIN_CODE_ON_OUTPUT`). | `mode` (`flowedit_fresh` / `unified_lambda` / `code_only`), `start_step`, `lam`, `tar_cfg`, `beta` |
-
----
-
-## What the Code Changes
-
-<p align="center">
-  <a href="https://hongyang-du.github.io/code_as_pixels/#caps">
-    <img src="assets/capabilities.png" alt="Twelve real before/after Code-as-Pixels transformations across T2I and TI2I" width="960"/>
-  </a>
-</p>
-
-<p align="center">
-  <sub>
-    Real trajectories from frozen <code>FLUX.1-dev</code> and <code>Qwen-Image</code> across counting, layout, attribute binding, object replacement, material/pose/style transfer, removal, insertion, and exact typography. Explore every Python script &amp; trajectory interactively on the <a href="https://hongyang-du.github.io/code_as_pixels/#examples"><strong>live blog</strong></a>.
-  </sub>
-</p>
-
----
-
-## One Unified Sampler (with `flowedit_fresh`)
-
-<p align="center">
-  <img src="assets/one_sampler.png" alt="Unified single-channel flow sampler interpolating between SDEdit and FlowEdit via lambda" width="960"/>
-</p>
-
-Our TI2I renderer pairs the continuous $\lambda$-interpolated velocity field above with fresh-noise contrastive FlowEdit and lossless pixel pass-through:
-
-| Renderer Mode | Velocity / Mechanism | Best For |
-| :--- | :--- | :--- |
-| **`flowedit_fresh`** | Fresh per-step contrastive FlowEdit ($v_{\text{tar}} - v_{\text{src}}$) anchored on $(1 - \beta_{\text{init}}) z_{\text{src}} + \beta_{\text{init}} z_{\text{draft}}$ (calibrated `start_step <= 18` on `qwen`, `<= 23` on `longcat`). | Preserving fine source texture, layout, and non-photographic pixel drafts (style transfer, watercolors, comics, local edits) without washing them back into photos. |
-| **`unified_lambda`** | Fixed-noise ODE interpolating SDEdit ($\lambda = 0$) and FlowEdit ($\lambda = 1$) via $v = (1-\lambda) v_{\text{tar}} + \lambda (v_{\text{tar}} - v_{\text{src}} + v_{\text{lin}})$, with optional mid-step draft re-anchoring and face-preservation $\lambda$-boost. | Continuous trade-off between aggressive structural redraw (pose, background, object replacement) and tight source fidelity. |
-| **`code_only`** | Exact lossless Python pixel output (0 NFE, 0 VAE blur) with zero-seam outside-mask compositing. | Crisp typography, UI/document text replacement, charts, and deterministic graphic edits. |
+- **Text-to-Image (`t2i`) — Mid-Trajectory Rewind & Masked Re-Entry**: Runs one standard Euler ODE pass caching intermediate latent states $(x_k, v_k)$ and previews $\hat{x}_0 = x_k - \sigma_k v_k$ along a filmstrip (`steps 15, 25, 34, 42` + final). When a defect appears (count, layout, color, wrong object), the VLM authors a sandboxed `edit_image(img)` Python script and rewinds via masked latent re-entry (up to 2 rounds).
+- **Image Editing (`ti2i`) — Closed-Loop 4-Knob Flow Rendering (with `flowedit_fresh`)**: Inspects the source image + instruction, chooses an OpenCV semantic region mask (`draft_mask`, `global`, `head_soft_mask`, `person_soft_mask`, `bg_only_keep_person`), optionally authors a 2D pixel draft (`PIL`/`cv2` + deterministic NPR `style_filters`), and renders via one of three modes over up to 3 review rounds (`ACCEPT`, `TUNE_SAMPLER`, `REVISE_CODE_AND_RERUN`, `CHAIN_CODE_ON_OUTPUT`):
+  - **`flowedit_fresh`**: Fresh-noise contrastive FlowEdit ($v_{\text{tar}} - v_{\text{src}}$) anchored on $(1 - \beta_{\text{init}}) z_{\text{src}} + \beta_{\text{init}} z_{\text{draft}}$ (calibrated `start_step <= 18` on `qwen`, `<= 23` on `longcat`) — preserves fine texture, structure, and non-photographic pixel drafts without washing them back into photos.
+  - **`unified_lambda`**: Fixed-noise ODE interpolating SDEdit ($\lambda = 0$) and FlowEdit ($\lambda = 1$) via $v = (1-\lambda) v_{\text{tar}} + \lambda (v_{\text{tar}} - v_{\text{src}} + v_{\text{lin}})$, with optional mid-step draft re-anchoring and face-preservation $\lambda$-boost.
+  - **`code_only`**: Exact lossless pixel output (0 NFE, 0 VAE blur) for crisp typography, charts, and deterministic graphic edits.
 
 ---
 
 ## Interactive Trajectory Studio (`code-as-pixels studio`)
 
-Run the same editorial trajectory-tree visualizer locally — for **both T2I and TI2I**, with live GPU generation, automatic AI branching, and **human prompt steering** from any denoising step or editing round:
+Run our local interactive visualizer for **both T2I and TI2I**: switch tasks and backbones (`flux` / `qwen` / `longcat`) live, upload source images, watch AI branches grow, steer any step or branch with your own prompt & editable Python code, scrub the before/after curtain, and export standalone offline HTML.
 
 <p align="center">
-  <img src="assets/studio_tree.png" alt="Interactive Trajectory Studio showing AI and human-steered branches, before/after curtain, and live Python pixel code" width="960"/>
+  <img src="assets/studio.png" alt="Interactive Trajectory Studio showing AI and human-steered branches, before/after curtain, and Python code inspector" width="900"/>
 </p>
-
-- **Live Task & Backbone Switching**: toggle between **Text to image** and **Image editing**, and switch **`FLUX.1-dev`**, **`Qwen-Image`**, and **`LongCat-Image`** directly in the UI.
-- **Branch & Steer with Prompts or Code**: click **`Let AI take over`** (`Rewind` / `Adaptive` / `Branch ×3` for T2I; 3-round closed loop for TI2I), or click any node on the tree, type your own prompt, preview/edit the Python pixel script live, tune sampler knobs (`flowedit_fresh` / `unified_lambda` / `code_only`, `reentry_step`, `λ`, `CFG`, `β`), and **`Fork`** a new branch.
-- **Side-by-Side Curtain & Export**: scrub `Result` / `Edit` / `Mask` / `Change` views and export any trajectory tree to a single self-contained offline HTML file.
 
 ```bash
 # 1. Zero-GPU interactive dual-task demo (includes both T2I and TI2I branching trees)
@@ -130,35 +85,6 @@ code-as-pixels studio --live --backbone qwen --vlm-backend openai --dir outputs/
 # 4. Export any trajectory tree as a standalone offline HTML page
 code-as-pixels export-tree --dir outputs/t2i_demo --out trajectory_demo.html
 ```
-
----
-
-## Benchmark Summary (with `flowedit_fresh`)
-
-### Text-to-Image (8 Benchmarks)
-
-| Model | GenEval | GenEval 2 | DPG | GenAI | CVTG-2K | OneIG-EN | WISE | BizGenEval |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| LongCat-Image | 87.00 | 29.92 | 86.80 | 81.34 | 86.58 | 51.35 | 61.30 | 0.7 |
-| FLUX.1-dev *(base)* | 67.79 | 22.72 | 83.81 | 74.34 | 50.90 | 44.68 | 44.90 | 0.2 |
-| **Code-as-Pixels (`FLUX.1-dev`)** | 80.87 | 68.05 | 84.56 | 82.30 | 78.82 | 54.91 | 74.50 | **43.7** |
-| Qwen-Image *(base)* | 86.92 | 41.18 | **88.99** | 80.46 | 83.32 | 53.74 | 54.70 | 2.6 |
-| **Code-as-Pixels (`Qwen-Image`)** | **88.79** | **77.98** | 88.86 | **85.51** | **86.77** | **56.35** | **74.90** | 34.9 |
-
-> Zero-shot programmatic pixel control boosts **GenEval 2** by **+45.33** on frozen `FLUX.1-dev` and **+36.80** on frozen `Qwen-Image`, **WISE** by **+29.60 / +20.20**, and **BizGenEval** from `0.2 -> 43.7` / `2.6 -> 34.9`.
-
-### Instruction-Guided Image Editing (4 Benchmarks, Unified 13-Model GEditBench v2 Arena)
-
-| Model | RISEBench++ Acc / Score% | GEdit-Bench v1 $Q_O$ | ImgEdit Macro / Micro | GEditBench v2 Elo / Win% |
-| :--- | :---: | :---: | :---: | :---: |
-| *Nano-Banana (closed, same judges)* | *23.50 / 64.58* | *6.447* | *3.979 / 4.006* | *1098.1 / 63.7%* |
-| LongCat-Image-Edit *(fine-tuned)* | 9.30 / 48.08 | 7.091 | **3.980 / 4.042** | 1073.1 / 60.3% |
-| Qwen-Image-Edit *(fine-tuned)* | 11.70 / 48.98 | **7.100** | 3.883 / 3.885 | 1069.2 / 59.7% |
-| Code edit only *(GPT-6.2 Sol, medium)* | 31.60 / 70.58 | 6.056 | 3.243 / 3.217 | 1057.0 / 58.0% |
-| **Code-as-Pixels (`FLUX.1-dev`)** | 34.70 / 74.76 | 6.611 | 3.769 / 3.780 | 1084.2 / 61.8% |
-| **Code-as-Pixels (`Qwen-Image`)** | **36.70 / 76.87** | 6.885 | 3.800 / 3.822 | **1087.6 / 62.3%** |
-
-> With zero editing fine-tuning, **Code-as-Pixels (`Qwen-Image`)** beats fine-tuned `Qwen-Image-Edit` and `LongCat-Image-Edit` by **+18.4 / +14.5 Elo** on GEditBench v2 and **+25.0% / +27.4% accuracy** on RISEBench++.
 
 ---
 
@@ -321,11 +247,36 @@ wait
 
 ---
 
+## Benchmark Summary (with `flowedit_fresh`)
+
+### Text-to-Image (8 Benchmarks)
+
+| Model | GenEval | GenEval 2 | DPG | GenAI | CVTG-2K | OneIG-EN | WISE | BizGenEval |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| LongCat-Image | 87.00 | 29.92 | 86.80 | 81.34 | 86.58 | 51.35 | 61.30 | 0.7 |
+| FLUX.1-dev *(base)* | 67.79 | 22.72 | 83.81 | 74.34 | 50.90 | 44.68 | 44.90 | 0.2 |
+| **Code-as-Pixels (`FLUX.1-dev`)** | 80.87 | 68.05 | 84.56 | 82.30 | 78.82 | 54.91 | 74.50 | **43.7** |
+| Qwen-Image *(base)* | 86.92 | 41.18 | **88.99** | 80.46 | 83.32 | 53.74 | 54.70 | 2.6 |
+| **Code-as-Pixels (`Qwen-Image`)** | **88.79** | **77.98** | 88.86 | **85.51** | **86.77** | **56.35** | **74.90** | 34.9 |
+
+### Instruction-Guided Image Editing (4 Benchmarks, Unified 13-Model GEditBench v2 Arena)
+
+| Model | RISEBench++ Acc / Score% | GEdit-Bench v1 $Q_O$ | ImgEdit Macro / Micro | GEditBench v2 Elo / Win% |
+| :--- | :---: | :---: | :---: | :---: |
+| *Nano-Banana (closed, same judges)* | *23.50 / 64.58* | *6.447* | *3.979 / 4.006* | *1098.1 / 63.7%* |
+| LongCat-Image-Edit *(fine-tuned)* | 9.30 / 48.08 | 7.091 | **3.980 / 4.042** | 1073.1 / 60.3% |
+| Qwen-Image-Edit *(fine-tuned)* | 11.70 / 48.98 | **7.100** | 3.883 / 3.885 | 1069.2 / 59.7% |
+| Code edit only *(GPT-6.2 Sol, medium)* | 31.60 / 70.58 | 6.056 | 3.243 / 3.217 | 1057.0 / 58.0% |
+| **Code-as-Pixels (`FLUX.1-dev`)** | 34.70 / 74.76 | 6.611 | 3.769 / 3.780 | 1084.2 / 61.8% |
+| **Code-as-Pixels (`Qwen-Image`)** | **36.70 / 76.87** | 6.885 | 3.800 / 3.822 | **1087.6 / 62.3%** |
+
+---
+
 ## Repository Structure
 
 ```text
 code_as_pixels/
-├── assets/                    # README teaser animation and editorial figures from the project blog
+├── assets/                    # High-DPI pipeline & Studio visual accents for README
 ├── src/code_as_pixels/
 │   ├── cli.py                 # Unified CLI entrypoint (`code-as-pixels`)
 │   ├── backbones/             # Frozen white-box flow backbones (FLUX.1-dev, Qwen-Image, LongCat-Image)
@@ -333,7 +284,7 @@ code_as_pixels/
 │   ├── sandbox/               # AST-validated subprocess runner, region masks, OpenCV semantic masks, NPR style_filters
 │   ├── t2i/                   # T2I ODE/SDE engine, filmstrip/adaptive/multi-proposal strategies, T2I & TI2I trajectory tree
 │   ├── ti2i/                  # TI2I 4-knob single-channel renderer (flowedit_fresh/unified_lambda/code_only), v1/v2 prompts
-│   ├── studio/                # Blog-style Interactive T2I & TI2I Trajectory Studio UI + zero-dependency HTTP/SSE server
+│   ├── studio/                # Interactive T2I & TI2I Trajectory Studio UI + zero-dependency HTTP/SSE server
 │   └── utils/                 # Atomic I/O and contact-sheet visualizers
 ├── scripts/                   # Model downloader, TI2I benchmark manifest builder, static GH-Pages bundler
 └── tests/                     # Core CPU unit tests + end-to-end T2I & TI2I Studio API tests
