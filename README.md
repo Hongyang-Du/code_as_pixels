@@ -26,6 +26,9 @@
   <a href="https://hongyang-du.github.io/code_as_pixels/">
     <img src="https://img.shields.io/badge/Project%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Project Blog"/>
   </a>
+  <a href="https://huggingface.co/datasets/Hongyang-Du/code-as-pixels">
+    <img src="https://img.shields.io/badge/HF%20Dataset-code--as--pixels-ffd21e?logo=huggingface&logoColor=black" alt="HF Dataset"/>
+  </a>
   <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT License"/>
@@ -37,7 +40,7 @@
 </p>
 
 <a href="https://hongyang-du.github.io/code_as_pixels/">
-  <img src="assets/teaser.gif" alt="Code as Pixels teaser: coding agent writes Python to steer frozen FLUX.1-dev and Qwen-Image alongside benchmark results" width="960"/>
+  <img src="assets/teaser.gif" alt="Code as Pixels teaser: coding agent writes Python to steer frozen FLUX.1-dev, Qwen-Image, and LongCat-Image alongside benchmark results" width="960"/>
 </a>
 
 <p>
@@ -256,16 +259,17 @@ wait
 | Qwen-Image *(base)* | 86.92 | 41.18 | **88.99** | 80.46 | 83.32 | 53.74 | 54.70 | 2.6 |
 | **Code-as-Pixels (`Qwen-Image`)** | **88.79** | **77.98** | 88.86 | **85.51** | **86.77** | **56.35** | **74.90** | 34.9 |
 
-### Instruction-Guided Image Editing (4 Benchmarks, Unified 13-Model GEditBench v2 Arena)
+### Instruction-Guided Image Editing (4 Benchmarks, Unified 14-Model GEditBench v2 Arena)
 
-| Model | RISEBench++ Acc / Score% | GEdit-Bench v1 $Q_O$ | ImgEdit Macro / Micro | GEditBench v2 Elo / Win% |
+| Model | GEditBench v2 Elo / Win% | RISEBench++ Acc / Score% | ImgEdit Macro / Micro | GEdit-Bench v1 $Q_O$ |
 | :--- | :---: | :---: | :---: | :---: |
-| *Nano-Banana (closed, same judges)* | *23.50 / 64.58* | *6.447* | *3.979 / 4.006* | *1098.1 / 63.7%* |
-| LongCat-Image-Edit *(fine-tuned)* | 9.30 / 48.08 | 7.091 | **3.980 / 4.042** | 1073.1 / 60.3% |
-| Qwen-Image-Edit *(fine-tuned)* | 11.70 / 48.98 | **7.100** | 3.883 / 3.885 | 1069.2 / 59.7% |
-| Code edit only *(GPT-6.2 Sol, medium)* | 31.60 / 70.58 | 6.056 | 3.243 / 3.217 | 1057.0 / 58.0% |
-| **Code-as-Pixels (`FLUX.1-dev`)** | 34.70 / 74.76 | 6.611 | 3.769 / 3.780 | 1084.2 / 61.8% |
-| **Code-as-Pixels (`Qwen-Image`)** | **36.70 / 76.87** | 6.885 | 3.800 / 3.822 | **1087.6 / 62.3%** |
+| LongCat-Image-Edit *(fine-tuned)* | 1065.5 / 59.1% | 9.30 / 48.08 | **3.980 / 4.042** | 7.091 |
+| Qwen-Image-Edit *(fine-tuned)* | 1061.7 / 58.6% | 11.70 / 48.98 | 3.883 / 3.885 | **7.100** |
+| *Nano-Banana (closed, same judges)* | *1090.1 / 62.6%* | *23.50 / 64.58* | *3.979 / 4.006* | *6.447* |
+| Code edit only *(GPT-6.2 Sol, medium)* | 1049.1 / 56.8% | 31.60 / 70.58 | 3.243 / 3.217 | 6.056 |
+| **Code-as-Pixels (`FLUX.1-dev`)** | 1076.7 / 60.7% | 34.70 / 74.76 | 3.769 / 3.780 | 6.611 |
+| **Code-as-Pixels (`Qwen-Image`)** | 1079.7 / 61.1% | **36.70 / 76.87** | 3.800 / 3.822 | 6.885 |
+| **Code-as-Pixels (`LongCat-Image`)** | **1095.0 / 63.2%** | 36.60 / 75.78 | 3.942 / 4.015 | 6.892 |
 
 ---
 
