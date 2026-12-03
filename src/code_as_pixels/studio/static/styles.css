@@ -336,6 +336,7 @@ body.studio-app .viewer{margin-top:24px}
 .stage img.on{z-index:2;opacity:1;transition:opacity .24s linear}
 /* an edit's trip into noise, laid over the picture where the mask lets it through */
 .stage canvas{position:absolute;inset:0;z-index:3;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;opacity:0;pointer-events:none}
+.stage-status{position:fixed;z-index:30;bottom:20px;left:50%;width:max-content;max-width:calc(100% - 32px);padding:8px 12px;border-radius:12px;background:rgba(24,26,29,.92);color:#fff;font:500 13px/1.4 var(--text);transform:translateX(-50%);pointer-events:none}
 .stage-bar{position:absolute;z-index:3;left:24px;right:24px;bottom:24px;height:4px;border-radius:2px;background:rgba(120,120,128,.36);overflow:hidden}
 .stage-bar i{position:absolute;inset:0;border-radius:2px;background:#fff;transform-origin:left;transform:scaleX(var(--f,0));transition:transform .3s var(--ease)}
 .stage-bar.wait i{width:34%;transform:none;animation:wait 1.3s var(--ease) infinite}
