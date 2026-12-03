@@ -5,8 +5,9 @@
 <p>
   <a href="https://hongyang-du.github.io/">Hongyang Du</a><sup>1,2*</sup>,
   <a href="https://yunfeixie233.github.io/">Yunfei Xie</a><sup>3*</sup>,
+  <a href="https://jornywan.github.io/">Cheng Wan</a><sup>4</sup>,
   <a href="https://zhaoshitian.github.io/">Shitian Zhao</a><sup>3</sup>,
-  <a href="https://vitorguizilini.github.io/">Vitor Guizilini</a><sup>4</sup>,
+  <a href="https://vitorguizilini.github.io/">Vitor Guizilini</a><sup>5</sup>,
   <a href="https://weichen582.github.io/">Chen Wei</a><sup>3†</sup>,
   <a href="https://jay-ye.github.io/">Junjie Ye</a><sup>1†</sup>,
   <a href="https://yuewang.xyz/">Yue Wang</a><sup>1†</sup>
@@ -16,7 +17,8 @@
   <sup>1</sup>USC Physical Superintelligence Lab &nbsp;&middot;&nbsp;
   <sup>2</sup>Brown University &nbsp;&middot;&nbsp;
   <sup>3</sup>Rice University &nbsp;&middot;&nbsp;
-  <sup>4</sup>Toyota Research Institute<br/>
+  <sup>4</sup>Cornell University &nbsp;&middot;&nbsp;
+  <sup>5</sup>Toyota Research Institute<br/>
   <sub><sup>*</sup>Equal contribution &nbsp;&middot;&nbsp; <sup>†</sup>Equal advising</sub>
 </p>
 
@@ -25,9 +27,6 @@
     <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Interactive Blog"/>
   </a>
   <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
-  <a href="#model--vlm-setup">
-    <img src="https://img.shields.io/badge/Backbones-FLUX%20%7C%20Qwen%20%7C%20LongCat-4c4c52" alt="Backbones"/>
-  </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT License"/>
   </a>
