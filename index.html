@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Code as Pixels: Language Model Programs for Better Image Diffusion</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=adacae8707">
+<link rel="stylesheet" href="styles.css?v=bc527ae2d5">
 </head>
 <body>
 
@@ -140,6 +140,14 @@
         <button type="button" data-bb="all" aria-pressed="true">All Backbones</button>
         <button type="button" data-bb="flux" aria-pressed="false">FLUX.1-dev</button>
         <button type="button" data-bb="qwen" aria-pressed="false">Qwen-Image</button>
+        <button type="button" data-bb="longcat" aria-pressed="false">LongCat-Image</button>
+      </div>
+    </div>
+    <div class="bb-filter" id="liveBbWrap" hidden>
+      <div class="fseg bb-seg" id="liveBbSeg" role="group" aria-label="Live Backbone">
+        <button type="button" data-live-bb="flux" aria-pressed="true">FLUX.1-dev</button>
+        <button type="button" data-live-bb="qwen" aria-pressed="false">Qwen-Image</button>
+        <button type="button" data-live-bb="longcat" aria-pressed="false">LongCat-Image</button>
       </div>
     </div>
     <div class="cases" id="cases" hidden></div>
@@ -151,6 +159,17 @@
       <input id="promptInput" type="text" placeholder="Describe an image" aria-label="Prompt" autocomplete="off">
       <input id="seedInput" class="seed" type="number" value="42" min="0" max="999999" aria-label="Seed" title="Seed">
       <button id="genBaseBtn" class="cta" type="submit">Generate</button>
+    </form>
+
+    <form class="bar composer ti2i-composer" id="ti2iComposer" hidden>
+      <label class="upload-pill" for="ti2iFileInput" title="Upload source image">
+        <img id="ti2iThumb" alt="" hidden>
+        <span id="ti2iUploadTxt">Upload image</span>
+        <input id="ti2iFileInput" type="file" accept="image/*" hidden>
+      </label>
+      <input id="ti2iInstrInput" type="text" placeholder="Describe how to edit this image" aria-label="Edit instruction" autocomplete="off">
+      <button id="ti2iStartBtn" class="btn" type="button" title="Load source image to steer manually">Load</button>
+      <button id="ti2iRunBtn" class="cta" type="submit" title="Load source image and run closed-loop AI editing">Edit</button>
     </form>
 
     <button id="heroDemoBtn" class="cta lone" type="button" hidden>Load demo</button>
@@ -193,19 +212,41 @@
       <button id="aiBtn" class="cta" type="button">Let AI take over</button>
 
       <div class="adv" id="adv" hidden>
-        <div class="fseg" id="strategySeg" role="group" aria-label="Strategy">
-          <button type="button" data-strategy="filmstrip" aria-pressed="true">Rewind</button>
-          <button type="button" data-strategy="adaptive" aria-pressed="false">Adaptive</button>
-          <button type="button" data-strategy="multi-proposal" aria-pressed="false">Branch ×3</button>
+        <div class="adv-grp" id="advT2i">
+          <div class="fseg" id="strategySeg" role="group" aria-label="Strategy">
+            <button type="button" data-strategy="filmstrip" aria-pressed="true">Rewind</button>
+            <button type="button" data-strategy="adaptive" aria-pressed="false">Adaptive</button>
+            <button type="button" data-strategy="multi-proposal" aria-pressed="false">Branch ×3</button>
+          </div>
+          <input id="advReentry" class="field" type="number" min="0" max="49" placeholder="Re-entry" aria-label="Re-entry step">
+          <select id="advEps" class="field" aria-label="Noise">
+            <option value="">Noise</option>
+            <option value="fresh">Fresh</option>
+            <option value="reuse">Reuse</option>
+          </select>
+          <input id="advSdeSteps" class="field" type="number" min="0" max="5" placeholder="SDE steps" aria-label="SDE steps">
+          <input id="advEta" class="field" type="number" min="0" max="0.8" step="0.1" placeholder="Eta" aria-label="SDE eta">
         </div>
-        <input id="advReentry" class="field" type="number" min="0" max="49" placeholder="Re-entry" aria-label="Re-entry step">
-        <select id="advEps" class="field" aria-label="Noise">
-          <option value="">Noise</option>
-          <option value="fresh">Fresh</option>
-          <option value="reuse">Reuse</option>
-        </select>
-        <input id="advSdeSteps" class="field" type="number" min="0" max="5" placeholder="SDE steps" aria-label="SDE steps">
-        <input id="advEta" class="field" type="number" min="0" max="0.8" step="0.1" placeholder="Eta" aria-label="SDE eta">
+        <div class="adv-grp" id="advTi2i" hidden>
+          <select id="advTi2iMode" class="field wide" aria-label="Sampler mode">
+            <option value="">Mode (auto)</option>
+            <option value="unified_lambda">unified_lambda</option>
+            <option value="flowedit_fresh">flowedit_fresh (fresh)</option>
+            <option value="code_only">code_only</option>
+          </select>
+          <select id="advTi2iRegion" class="field wide" aria-label="Region mode">
+            <option value="">Region (auto)</option>
+            <option value="draft_mask">draft_mask</option>
+            <option value="global">global</option>
+            <option value="head_soft_mask">head_soft_mask</option>
+            <option value="person_soft_mask">person_soft_mask</option>
+            <option value="bg_only_keep_person">bg_only_keep_person</option>
+          </select>
+          <input id="advTi2iStart" class="field" type="number" min="2" max="36" placeholder="Start step" aria-label="Start step">
+          <input id="advTi2iLam" class="field" type="number" min="0" max="1" step="0.05" placeholder="λ (0–1)" aria-label="Lambda">
+          <input id="advTi2iCfg" class="field" type="number" min="2" max="10" step="0.2" placeholder="CFG" aria-label="Target CFG">
+          <input id="advTi2iBeta" class="field" type="number" min="0" max="1.5" step="0.05" placeholder="β (0–1.5)" aria-label="Draft beta">
+        </div>
       </div>
     </div>
 
@@ -251,6 +292,6 @@
 </dialog>
 
 <script>window.__CAP_STATIC_SITE__ = "./data";</script>
-<script src="app.js?v=d989b37a5c" defer></script>
+<script src="app.js?v=82de23c80e" defer></script>
 </body>
 </html>
