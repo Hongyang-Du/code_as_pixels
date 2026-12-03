@@ -2589,7 +2589,7 @@ function renderControls() {
   if ($("advT2i")) $("advT2i").hidden = treeTi2i;
   if ($("advTi2i")) $("advTi2i").hidden = !treeTi2i;
   if (treeTi2i) {
-    const parentId = (ft && ft.branchId) || state.selected || (tree && tree.root_branch);
+    const parentId = state.selected || tree.root_branch;
     const pBranch = parentId && tree && tree.branches ? tree.branches[parentId] : null;
     const pLabel = pBranch ? (pBranch.label || parentId) : "branch";
     const canSteer = Boolean(pBranch);
@@ -2612,11 +2612,15 @@ function showError(msg) {
   el.textContent = msg || "";
 }
 
-function setProgress(active, step = 0, total = 0) {
+function setProgress(active, step = 0, total = 0, message = "") {
   const bar = $("stageBar");
+  const status = $("stageStatus");
   bar.hidden = !active;
   bar.classList.toggle("wait", !(total > 0));
   bar.style.setProperty("--f", total > 0 ? Math.min(1, step / total) : 0);
+  status.hidden = !active;
+  const label = active ? (message || status.textContent || "Working…") : "";
+  if (status.textContent !== label) status.textContent = label;
   if (active) $("viewer").hidden = false;
 }
 
@@ -2687,6 +2691,7 @@ function applyPayload(payload) {
   if (!ok) {
     state.selected = null;
   } else {
+    const previousSelected = state.selected;
     if (fresh) {
       state.forkTarget = null;
       state.draft = null;
@@ -2696,6 +2701,10 @@ function applyPayload(payload) {
       state.selected = view.pendingSelect;
     } else if (fresh || !tree.branches[state.selected]) {
       state.selected = tree.branches[tree.selected_branch] ? tree.selected_branch : tree.root_branch;
+    }
+    if (tree.task === "ti2i" && state.selected !== previousSelected) {
+      state.forkTarget = null;
+      state.draft = null;
     }
     if (state.forkTarget && !tree.branches[state.forkTarget.branchId]) state.forkTarget = null;
     if (state.live && !state.forkTarget && state.selected && tree.branches[state.selected]) {
@@ -2722,6 +2731,8 @@ function applyPayload(payload) {
   setPlayIcon();
 
   renderHero();
+  const progress = payload.status || {};
+  setProgress(state.busy, progress.step || 0, progress.total || 0, progress.message || "");
   $("viewer").hidden = !ok && !state.busy;
   if (fresh) {
     stage.src = "";
@@ -2752,7 +2763,7 @@ function connectEvents() {
     }
     if (msg.event === "job_start" || msg.event === "status" || msg.event === "progress") {
       state.busy = true;
-      setProgress(true, msg.step || 0, msg.total || 0);
+      setProgress(true, msg.step || 0, msg.total || 0, msg.message || "");
       renderControls();
     } else if (msg.event === "branch_done") {
       if (msg.branch) view.pendingSelect = msg.branch.id;
@@ -3017,7 +3028,7 @@ function bindUI() {
   $("previewDraftBtn").addEventListener("click", async () => {
     const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
     if (treeTi2i) {
-      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      const parentBranch = state.selected || state.tree.root_branch;
       if (!parentBranch) return;
       try {
         setProgress(true);
@@ -3026,6 +3037,7 @@ function bindUI() {
           instruction: $("humanInstrInput").value.trim(),
           profile: state.tree.profile || "v2",
         });
+        if ((state.selected || state.tree.root_branch) !== parentBranch) return;
         state.draft = res.draft;
         const pBr = state.tree.branches[parentBranch];
         state.forkTarget = { branchId: parentBranch, step: res.draft.edit_step, src: pBr ? mediaUrl(pBr.final_image, FULL_W) : "" };
@@ -3077,14 +3089,15 @@ function bindUI() {
     e.preventDefault();
     const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
     if (treeTi2i) {
-      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      const parentBranch = state.selected || state.tree.root_branch;
       if (!parentBranch) return;
+      const draft = state.draft?.parent_branch === parentBranch ? state.draft : null;
       try {
         await apiPost("/api/ti2i-human-fork", {
           parent_branch: parentBranch,
           instruction: $("humanInstrInput").value.trim(),
-          draft_id: state.draft ? state.draft.id : null,
-          code: state.draft ? $("draftCodeEditor").value : null,
+          draft_id: draft ? draft.id : null,
+          code: draft ? $("draftCodeEditor").value : null,
           mode: $("advTi2iMode") ? ($("advTi2iMode").value || null) : null,
           region_mode: $("advTi2iRegion") ? ($("advTi2iRegion").value || null) : null,
           start_step: numOrNull("advTi2iStart"),
