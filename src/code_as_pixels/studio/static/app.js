@@ -1841,8 +1841,12 @@ function flowSpec(ex, task) {
   const es = Number(b.edit_step) || 0;
   const near = (want, skip) => fr.filter((f) => !skip.includes(f)).sort((a, c) => Math.abs(a.step - want) - Math.abs(c.step - want))[0];
   const mid = near(es, []);
-  const lo = mid && near(mid.step / 2, [mid]);
-  const hi = mid && near((Number(mid.step) + T) / 2, [mid, lo]);
+  // The previews on the way to it, from the blurriest one kept: the picture coming into focus is the first pass.
+  const before = mid ? fr.filter((f) => Number(f.step) < Number(mid.step)) : [];
+  const lo = before[0] || (mid && near(mid.step / 2, [mid]));
+  const hi = before.length > 1
+    ? before.slice(1).sort((a, c) => Math.abs(a.step - (Number(lo.step) + Number(mid.step)) / 2) - Math.abs(c.step - (Number(lo.step) + Number(mid.step)) / 2))[0]
+    : mid && near((Number(mid.step) + T) / 2, [mid, lo]);
   spec.picks = [lo, mid, hi].filter(Boolean).sort((a, c) => a.step - c.step).map((f) => ({ step: Number(f.step), src: tzUrl(ex, f.preview || f.full_preview, FRAME_W), picked: f === mid }));
   spec.rs = Number(b.reentry_step ?? b.edit_step) || 0;
   spec.first = tzUrl(ex, root.final_image || "", FRAME_W);
@@ -1877,12 +1881,16 @@ function buildFlow(task) {
   const ny = nt / 2 + 4;
   const yb = big ? 178 : 150;
   const R = big ? Math.round(Math.max(96, Math.min(124, W * 0.205))) : 84;
-  const xf = W - R - (big ? 62 : 46);
-  const th = big ? Math.round(Math.max(40, Math.min(60, (xf - nx) * 0.22 - 14))) : 44;
+  // Where the previews sit along the first pass, and a size for them at which a blurry one still reads as blurry.
+  const ts = big ? [0.1, 0.4, 0.7] : [0.12, 0.56];
+  const sp = ts[1] - ts[0];
+  const fgap = big ? 32 : 24;
+  const th = Math.round(Math.max(big ? 44 : 40, Math.min(big ? 88 : 64, (sp * (W - R - fgap - nx) - (big ? 16 : 12)) / (1 + sp / 2))));
+  const xf = W - R - fgap - th / 2;
   const ry = big ? 146 : 118;
   const end = { x: W - R - 10, y: ry };
   const op = big ? 148 : 116;
-  const y2 = big ? 292 : 236;
+  const y2 = (big ? 232 : 192) + th;
   const out = big ? { x: m + 22, y: y2 } : { x: m + 20, y: y2 + 132 + 32 };
   const code = big ? { x: out.x + op + 44, y: y2, w: W - out.x - op - 44, h: op } : { x: m + 20, y: y2, w: W - m - 20, h: 132 };
   const H = big ? y2 + op + 36 : out.y + op + 8;
@@ -1935,7 +1943,6 @@ function buildFlow(task) {
       const i = picks.findIndex((p) => p.picked);
       picks = i === picks.length - 1 ? [picks[0], picks[i]] : [picks[Math.max(0, i)], picks[picks.length - 1]];
     }
-    const ts = (big ? [0.2, 0.42, 0.64] : [0.22, 0.54]).slice(0, picks.length);
     const anchors = picks.map((p, i) => ({ ...p, t: ts[i] }));
     const path = `M${nx} ${ny}Q${nx} ${yb} ${xf} ${yb}`;
     rail(path);
@@ -1997,7 +2004,9 @@ function buildFlow(task) {
   const w3 = `M${out.x - 7} ${oy}H${m + 12}Q${m} ${oy} ${m} ${oy - 12}V${n(B.y + 12)}Q${m} ${n(B.y)} ${m + 12} ${n(B.y)}H${n(B.x - 14)}${head(B.x - 14, B.y, 1, 0)}`;
   rail(w3);
   lit(w3, "a-ai", t, 0.9);
-  note(s.back, B.x + (big ? 16 : 26), B.y - 36, t, "ai");
+  const bx = B.x + (big ? 16 : 26);
+  // A late fork on a narrow figure would push its label into the result.
+  note(s.back, task === "ti2i" ? bx : Math.max(m + 26, Math.min(bx, W - R - 10 - s.back.length * 8.2)), B.y - 36, t, "ai");
   t += 0.9;
   // Down again along a new path. It is a branch of the trajectory, not a step of the agent: it leaves the fork
   // along the first path's tangent and has no arrowhead.
@@ -2005,7 +2014,7 @@ function buildFlow(task) {
   const dl = Math.hypot(dir.x, dir.y) || 1;
   const ux = dir.x / dl;
   const uy = dir.y / dl;
-  end.y = Math.max(end.y, Math.min(yb, n(B.y + 16)));
+  end.y = Math.max(end.y, Math.min(yb, n(B.y + Math.max(4, Math.min(16, (yb - B.y) / 2)))));
   const reach = Math.max(8, Math.min(run * 0.3, uy > 0.01 ? ((end.y - B.y) * 0.9) / uy : run * 0.3));
   const again = `M${n(B.x)} ${n(B.y)}C${n(B.x + ux * reach)} ${n(B.y + uy * reach)} ${n(end.x - run * 0.45)} ${end.y} ${end.x} ${end.y}`;
   rail(again);
