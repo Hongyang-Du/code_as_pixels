@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <sup>1</sup>USC Physical Superintelligence Lab &nbsp;&middot;&nbsp;
+  <sup>1</sup>USC PSI Lab &nbsp;&middot;&nbsp;
   <sup>2</sup>Brown University &nbsp;&middot;&nbsp;
   <sup>3</sup>Rice University &nbsp;&middot;&nbsp;
   <sup>4</sup>Cornell University &nbsp;&middot;&nbsp;
