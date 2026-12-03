@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from PIL import Image
 
@@ -275,7 +277,7 @@ def test_import_ti2i_trace_and_dual_task_gallery():
         assert st_ti2i["tree"]["branches"]["b2"]["winner"] is True
 
 
-def test_live_ti2i_branching_and_studio_http_api():
+def test_live_ti2i_branching_and_studio_http_api(monkeypatch):
     import base64
     import io
     import time
@@ -355,6 +357,33 @@ def test_live_ti2i_branching_and_studio_http_api():
             st_init = _post("/api/ti2i-init", {"image_b64": b64, "instruction": "Make it sunset", "auto_run": False})
             assert st_init["tree"]["task"] == "ti2i" and st_init["tree"]["backbone"] == "longcat"
             assert "b0" in st_init["tree"]["branches"]
+
+            progress_states = []
+            broadcast = studio.broadcast
+
+            def observe_progress(message):
+                progress_states.append((message["event"], studio.state_payload()["busy"]))
+                broadcast(message)
+
+            def fake_draft(parent_branch, instruction, *, profile, progress):
+                progress({"event": "status", "message": "Planning..."})
+                if instruction == "fail":
+                    raise RuntimeError("Could not plan draft")
+                return {"id": "draft", "parent_branch": parent_branch}
+
+            monkeypatch.setattr(studio, "broadcast", observe_progress)
+            monkeypatch.setattr(studio.session, "ti2i_human_draft", fake_draft)
+
+            preview_path = "/api/ti2i-human-draft"
+            with pytest.raises(urllib.error.HTTPError) as err:
+                _post(preview_path, {"instruction": "fail"})
+            assert err.value.code == 400
+            assert progress_states == [("job_start", True), ("status", True), ("job_error", False)]
+
+            progress_states.clear()
+            st_draft = _post(preview_path, {"instruction": "Make the patch smaller"})
+            assert st_draft["draft"] == {"id": "draft", "parent_branch": "b0"}
+            assert progress_states == [("job_start", True), ("status", True), ("job_done", False)]
             time.sleep(0.05)
         finally:
             httpd.shutdown()
