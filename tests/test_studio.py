@@ -388,3 +388,72 @@ def test_live_ti2i_branching_and_studio_http_api(monkeypatch):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+
+def test_live_sessions_preserve_trees_and_resume_checkpoints(tmp_path, monkeypatch):
+    from base64 import b64encode
+    from io import BytesIO
+    from time import monotonic, sleep
+
+    def post(port, route, payload=None):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/{route}",
+            data=json.dumps(payload).encode() if payload is not None else None,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return json.load(response)
+
+    cfg = T2IConfig(backbone="flux", device="cpu", width=64, height=64, steps=20, view_size=64, vlm_backend="codex")
+    bb = _MockBackbone(64, 64)
+    monkeypatch.setattr("code_as_pixels.t2i.tree.create_backbone", lambda *args, **kwargs: _MockBackbone(64, 64))
+    legacy = TrajectoryTreeSession(tmp_path, cfg=cfg, backbone=bb)
+    base = legacy.generate_base("A blue mug", seed=7)
+    checkpoint = next(f["step"] for f in base["frames"] if f["has_latent"])
+    original = legacy.tree_path.read_bytes()
+    png = BytesIO()
+    Image.new("RGB", (64, 64), "green").save(png, format="PNG")
+    upload = {"image_b64": b64encode(png.getvalue()).decode(), "backbone": "qwen"}
+
+    studio = StudioServer(tmp_path, live=True, cfg=cfg, backbone=bb)
+    original_id = studio.active_case
+    with ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(studio)) as httpd:
+        port = httpd.server_address[1]
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        try:
+            first = post(port, "ti2i-init", {**upload, "instruction": "Make the mug gold"})
+            second = post(port, "ti2i-init", {**upload, "instruction": "Make the mug blue"})
+            assert len({original_id, first["active_case"], second["active_case"]}) == 3
+            assert (tmp_path / "tree.json").read_bytes() == original
+
+            assert post(port, "generate-base", {"prompt": "A pink mug", "backbone": "flux", "seed": 11})["ok"]
+            deadline = monotonic() + 5
+            generated = post(port, "state")
+            while generated["busy"] and monotonic() < deadline:
+                sleep(0.02)
+                generated = post(port, "state")
+            assert generated["status"]["event"] == "job_done"
+            assert generated["tree"]["prompt"] == "A pink mug"
+            assert generated["active_case"] not in {first["active_case"], second["active_case"], original_id}
+
+            blank = post(port, "new-session", {"task": "t2i"})
+            assert not blank["tree"]["branches"]
+            assert {c["prompt"] for c in blank["cases"]} == {"A blue mug", "Make the mug gold", "Make the mug blue", "A pink mug"}
+        finally:
+            httpd.shutdown()
+            worker.join()
+
+    restarted = StudioServer(tmp_path, live=True, cfg=cfg, backbone=bb)
+    assert restarted.session.tree["prompt"] == "A pink mug"
+    assert restarted.switch_case(first["active_case"])["tree"]["backbone"] == "qwen"
+    reopened = restarted.switch_case(original_id)
+    assert reopened["tree"]["seed"] == 7
+    assert restarted.session.cfg.steps == 20
+    restarted.set_next_backbone("longcat")
+    assert restarted.session.cfg.backbone == "flux"
+    restarted.session._bb = bb
+    code = "from PIL import ImageDraw\ndef edit_image(img):\n    out = img.copy()\n    ImageDraw.Draw(out).rectangle((5, 5, 20, 20), fill=(20, 220, 60))\n    return out\n"
+    resumed = restarted.session.human_fork_denoise("b0", checkpoint, "Add a green patch", code_override=code)
+    assert resumed["parent_branch"] == "b0"
+    assert (tmp_path / resumed["final_image"]).is_file()

@@ -281,6 +281,9 @@ body.studio-app .viewer{margin-top:24px}
 .case .bb-tag.bb-other{background:var(--fill);color:var(--ink2)}
 .case:hover{background:var(--fill)}
 .case[aria-pressed=true]{background:var(--page);box-shadow:0 0 0 2px var(--ink)}
+.session-history{max-width:var(--wide);margin:0 auto 22px}
+.session-history summary{width:fit-content;margin:auto;padding:4px 8px;font:600 13px/1.4 var(--text);cursor:pointer}
+.session-history .cases{max-height:240px;overflow:auto;margin:8px 0 0;padding:4px}
 .composer{width:min(680px,100%);margin:32px auto 0}
 .ti2i-composer{width:min(760px,100%);gap:8px;padding-left:6px}
 .upload-pill{display:inline-flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 14px;border-radius:999px;background:var(--page);box-shadow:0 0 0 1px var(--hair);font:600 13px/1 var(--text);color:var(--ink);cursor:pointer;white-space:nowrap}

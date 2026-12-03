@@ -27,6 +27,7 @@
     Paper <em>(Coming soon)</em>
   </span>
   <button id="demoBtn" class="pill out" type="button" hidden>Demo</button>
+  <button id="newSessionBtn" class="pill out" type="button" hidden>New session</button>
   <a id="exportBtn" class="pill out" href="/api/export-html" download="code_as_pixels_tree.html" hidden>Export</a>
 </nav>
 
@@ -144,13 +145,17 @@
       </div>
     </div>
     <div class="bb-filter" id="liveBbWrap" hidden>
-      <div class="fseg bb-seg" id="liveBbSeg" role="group" aria-label="Live Backbone">
+      <div class="fseg bb-seg" id="liveBbSeg" role="group" aria-label="Backbone for new runs">
         <button type="button" data-live-bb="flux" aria-pressed="true">FLUX.1-dev</button>
         <button type="button" data-live-bb="qwen" aria-pressed="false">Qwen-Image</button>
         <button type="button" data-live-bb="longcat" aria-pressed="false">LongCat-Image</button>
       </div>
     </div>
     <div class="cases" id="cases" hidden></div>
+    <details class="session-history" id="sessionHistory" hidden>
+      <summary id="sessionHistorySummary">Saved sessions</summary>
+      <div class="cases" id="savedSessions"></div>
+    </details>
 
     <p class="eyebrow" id="heroEyebrow" hidden>Prompt</p>
     <h1 class="hx" id="heroTitle">Code as Pixels</h1>

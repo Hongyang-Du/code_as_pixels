@@ -66,6 +66,8 @@
 
 Run our local interactive visualizer for **both T2I and TI2I**: switch tasks and backbones (`flux` / `qwen` / `longcat`) live, upload source images, watch AI branches grow, steer any step or branch with your own prompt & editable Python code, scrub the before/after curtain, and export standalone offline HTML.
 
+Live Studio saves each completed tree, its images, and any cached latent checkpoints in the folder passed to `--dir`. Use **New session** to start a separate tree, or open **Saved sessions** to resume an earlier one. Starting another generation or loading another image creates a separate session automatically. Restart Studio with the same `--dir` to reopen your saved work.
+
 ```bash
 # 1. Zero-GPU interactive dual-task demo (includes both T2I and TI2I branching trees)
 code-as-pixels studio --demo --port 7860

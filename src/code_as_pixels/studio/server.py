@@ -11,10 +11,11 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -33,6 +34,7 @@ _VARIANT_LOCK = threading.Lock()
 _VARIANT_BUDGET = 160 * 1024 * 1024
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 _SUMMARY_CACHE: dict[str, tuple[int, dict]] = {}
+_ROOT_SESSION = "__studio_root__"
 
 
 def image_variant(path: Path, width: int, fmt: str = "webp") -> tuple[bytes, str]:
@@ -467,38 +469,35 @@ class StudioServer:
         self.live = live
         self.root_dir = Path(session_dir)
         self.root_dir.mkdir(parents=True, exist_ok=True)
-        self.cfg = cfg or T2IConfig()
-        self._shared_backbone = backbone
+        self._default_cfg = replace(cfg) if cfg else T2IConfig()
+        self.cfg = replace(self._default_cfg)
+        root_tree = self.root_dir / "tree.json"
+        root_trace = self.root_dir / "trace.json"
+        if not root_tree.exists() and root_trace.exists():
+            trace = json.loads(root_trace.read_text())
+            if "rounds" in trace and (self.root_dir / "source.png").exists():
+                import_ti2i_trace_to_tree(self.root_dir, self.root_dir)
+            else:
+                import_t2i_trace_to_tree(self.root_dir, self.root_dir)
 
-        # Detect multi-case gallery (subfolders with tree.json or trace.json) vs single session
         self.case_dirs: dict[str, Path] = {}
-        self.active_case: str | None = None
         self._scan_gallery()
-
-        if self.case_dirs:
-            self.active_case = next(iter(self.case_dirs.keys()))
-            self.session_dir = self.case_dirs[self.active_case]
-        else:
-            self.session_dir = self.root_dir
-            if not (self.session_dir / "tree.json").exists() and (self.session_dir / "trace.json").exists():
-                tr_raw = json.loads((self.session_dir / "trace.json").read_text())
-                if "rounds" in tr_raw and (self.session_dir / "source.png").exists():
-                    import_ti2i_trace_to_tree(self.session_dir, self.session_dir)
-                else:
-                    import_t2i_trace_to_tree(self.session_dir, self.session_dir)
-
-        self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=self._shared_backbone)
+        active = next(iter(self.case_dirs), _ROOT_SESSION if self.live else None)
+        self._open_session(active, self.case_dirs.get(active, self.root_dir), backbone=backbone)
         self._job_lock = threading.Lock()
         self._busy = False
         self._last_status: dict = {"event": "idle", "message": "Ready"}
         self._listeners: list[queue.Queue] = []
 
     def _scan_gallery(self) -> None:
-        if (self.root_dir / "tree.json").exists() or (self.root_dir / "trace.json").exists():
+        root_saved = (self.root_dir / "tree.json").exists()
+        if root_saved and not self.live:
             return
         found: dict[str, Path] = {}
+        if self.live and root_saved:
+            found[_ROOT_SESSION] = self.root_dir
         for sub in sorted(self.root_dir.iterdir()):
-            if not sub.is_dir():
+            if sub.name == _ROOT_SESSION or not sub.is_dir():
                 continue
             if not (sub / "tree.json").exists() and (sub / "trace.json").exists():
                 tr_raw = json.loads((sub / "trace.json").read_text())
@@ -508,18 +507,78 @@ class StudioServer:
                     import_t2i_trace_to_tree(sub, sub)
             if (sub / "tree.json").exists():
                 found[sub.name] = sub
+        if self.live:
+            found = dict(sorted(found.items(), key=lambda item: (item[1] / "tree.json").stat().st_mtime_ns, reverse=True))
         self.case_dirs = found
 
+    def _model_config(self, kind: str) -> T2IConfig:
+        if kind not in ("flux", "qwen", "longcat"):
+            raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat.")
+        defaults = self._default_cfg
+        if kind == defaults.backbone:
+            return replace(defaults)
+        return replace(defaults, backbone=kind, model_path=None, steps=0, guidance=0.0)
+
+    def _open_session(self, case_id: str | None, directory: Path, *, backbone=None) -> None:
+        previous = getattr(self, "session", None)
+        session = TrajectoryTreeSession(directory, cfg=replace(self.cfg))
+        if self.live and session.tree["branches"]:
+            tree = session.tree
+            self.cfg = self._model_config(tree.get("backbone", self.cfg.backbone))
+            session.cfg = replace(self.cfg)
+            if tree["task"] == "t2i":
+                session.cfg.height, session.cfg.width = tree["height"], tree["width"]
+                session.cfg.steps, session.cfg.guidance = tree["steps"], tree["guidance"]
+            session.cfg.seed = tree.get("seed", session.cfg.seed)
+
+        if backbone is not None and self._default_cfg.backbone == session.cfg.backbone:
+            session._bb = backbone
+        if previous and previous.cfg.backbone == session.cfg.backbone and previous._bb is not None:
+            session._bb = previous._bb
+            if self.live and session.tree["branches"] and session.tree["task"] == "t2i":
+                session._bb.set_size(session.cfg.height, session.cfg.width)
+                session._bb.cfg = session.cfg.guidance
+
+        self.active_case, self.session_dir, self.session = case_id, directory, session
+
+    def _require_idle(self) -> None:
+        if self._busy:
+            raise RuntimeError("A generation job is already running. Please wait for it to finish.")
+
     def switch_case(self, case_id: str) -> dict:
-        self._scan_gallery()
-        if case_id not in self.case_dirs:
-            raise KeyError(f"Unknown case_id: {case_id!r}")
-        if self.session._bb is not None:
-            self._shared_backbone = self.session._bb
-        self.active_case = case_id
-        self.session_dir = self.case_dirs[case_id]
-        self.session = TrajectoryTreeSession(self.session_dir, cfg=self.cfg, backbone=self._shared_backbone)
-        self.broadcast({"event": "tree_updated", "message": f"Switched to {case_id}"})
+        with self._job_lock:
+            self._require_idle()
+            self._scan_gallery()
+            if case_id not in self.case_dirs:
+                raise KeyError(f"Unknown case_id: {case_id!r}")
+            self._open_session(case_id, self.case_dirs[case_id])
+            self.broadcast({"event": "tree_updated", "message": "Opened saved session"})
+        return self.state_payload()
+
+    def start_live_tree(self, kind: str, task: str) -> None:
+        """Start a tree in an empty directory. Call from a job or under the job lock."""
+        self.cfg = self._model_config(kind)
+        case_id, directory = self.active_case, self.session_dir
+        if self.session.tree_path.exists():
+            directory = Path(tempfile.mkdtemp(prefix="session-", dir=self.root_dir))
+            case_id = directory.name
+        self._open_session(case_id, directory)
+        self.session.tree["task"] = task
+
+    def new_session(self, task: str) -> dict:
+        if task not in ("t2i", "ti2i"):
+            raise ValueError(f"Unknown task: {task!r}")
+        with self._job_lock:
+            self._require_idle()
+            self.start_live_tree(self.cfg.backbone, task)
+            self.broadcast({"event": "tree_updated", "message": "New session"})
+        return self.state_payload()
+
+    def set_next_backbone(self, kind: str) -> dict:
+        with self._job_lock:
+            self._require_idle()
+            self.cfg = self._model_config(kind)
+            self.broadcast({"event": "tree_updated", "message": "Changed model for new sessions"})
         return self.state_payload()
 
     def _gallery_summary(self) -> list[dict]:
@@ -627,8 +686,7 @@ class StudioServer:
 
     def run_job(self, label: str, fn, *, background: bool = False):
         with self._job_lock:
-            if self._busy:
-                raise RuntimeError("A generation job is already running. Please wait for it to finish.")
+            self._require_idle()
             self._busy = True
 
         def _worker():
@@ -762,8 +820,9 @@ def _make_handler(studio: StudioServer):
                     self.close_connection = True
                 return
             if p == "/api/export-html":
-                export_src = studio.root_dir if studio.case_dirs else studio.session_dir
-                if not studio.case_dirs and not (studio.session_dir / "tree.json").exists():
+                is_gallery = bool(studio.case_dirs) and not studio.live
+                export_src = studio.root_dir if is_gallery else studio.session_dir
+                if not is_gallery and not (export_src / "tree.json").exists():
                     return self._send_json({"error": "No tree to export yet."}, status=400)
                 with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as tf:
                     out_p = Path(tf.name)
@@ -775,18 +834,18 @@ def _make_handler(studio: StudioServer):
             if p.startswith("/media-case/"):
                 rest = p[len("/media-case/") :].lstrip("/")
                 parts = rest.split("/", 1)
-                if len(parts) != 2 or parts[0] not in studio.case_dirs:
+                cdir = studio.case_dirs.get(unquote(parts[0]))
+                if len(parts) != 2 or cdir is None:
                     return self.send_error(HTTPStatus.NOT_FOUND)
-                cdir = studio.case_dirs[parts[0]]
-                target = (cdir / parts[1]).resolve()
-                if not str(target).startswith(str(cdir.resolve())):
+                target = (cdir / unquote(parts[1])).resolve()
+                if not target.is_relative_to(cdir.resolve()):
                     return self.send_error(HTTPStatus.FORBIDDEN)
                 w, cc = self._media_width(parsed.query, target)
                 return self._send_file(target, width=w, cache_control=cc, allow_webp=self._accepts_webp())
             if p.startswith("/media/"):
                 rel = p[len("/media/") :].lstrip("/")
                 target = (studio.session_dir / rel).resolve()
-                if not str(target).startswith(str(studio.session_dir.resolve())):
+                if not target.is_relative_to(studio.session_dir.resolve()):
                     return self.send_error(HTTPStatus.FORBIDDEN)
                 w, cc = self._media_width(parsed.query, target)
                 return self._send_file(target, width=w, cache_control=cc, allow_webp=self._accepts_webp())
@@ -801,7 +860,7 @@ def _make_handler(studio: StudioServer):
             except Exception as e:
                 return self._send_json({"error": f"Invalid JSON: {e}"}, status=400)
 
-            if p == "/api/demo":
+            if p == "/api/demo" and not studio.live:
                 return self._send_json(studio.load_demo())
 
             if p == "/api/switch-case":
@@ -825,25 +884,27 @@ def _make_handler(studio: StudioServer):
                 )
 
             try:
+                if p == "/api/new-session":
+                    return self._send_json(studio.new_session(str(body.get("task", "t2i"))))
+
                 if p == "/api/set-backbone":
                     bb_kind = str(body.get("backbone", "")).strip().lower()
-                    active_bb = studio.session.switch_backbone(bb_kind)
-                    studio.cfg.backbone = active_bb
-                    studio.broadcast({"event": "tree_updated", "message": f"Switched backbone to {active_bb}"})
-                    return self._send_json(studio.state_payload())
+                    return self._send_json(studio.set_next_backbone(bb_kind))
 
                 if p == "/api/generate-base":
                     prompt = str(body.get("prompt", "")).strip()
                     if not prompt:
                         return self._send_json({"error": "Prompt cannot be empty."}, status=400)
                     seed = int(body.get("seed", studio.cfg.seed))
-                    bb_req = str(body.get("backbone", "")).strip().lower()
-                    if bb_req:
-                        studio.session.switch_backbone(bb_req)
-                        studio.cfg.backbone = bb_req
+                    bb_req = str(body.get("backbone") or studio.cfg.backbone).strip().lower()
+
+                    def generate(progress):
+                        studio.start_live_tree(bb_req, "t2i")
+                        return studio.session.generate_base(prompt, seed=seed, progress=progress)
+
                     studio.run_job(
                         "Generating base diffusion trajectory...",
-                        lambda cb: studio.session.generate_base(prompt, seed=seed, progress=cb),
+                        generate,
                         background=True,
                     )
                     return self._send_json({"ok": True})
@@ -859,20 +920,19 @@ def _make_handler(studio: StudioServer):
                         img_b64 = img_b64.split(",", 1)[1]
                     raw_bytes = base64.b64decode(img_b64)
                     src_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
-                    bb_req = str(body.get("backbone", "")).strip().lower()
-                    if bb_req:
-                        studio.session.switch_backbone(bb_req)
-                        studio.cfg.backbone = bb_req
+                    bb_req = str(body.get("backbone") or studio.cfg.backbone).strip().lower()
                     seed = int(body.get("seed", studio.cfg.seed))
                     profile = str(body.get("profile", "v2"))
-                    b0 = studio.session.init_ti2i_source(src_img, instruction, profile=profile, seed=seed, progress=studio.broadcast)
-                    if bool(body.get("auto_run", False)):
-                        rounds = int(body.get("rounds", 3))
-                        studio.run_job(
-                            "Running closed-loop TI2I editing...",
-                            lambda cb: studio.session.ti2i_ai_takeover(parent_branch=b0["id"], rounds=rounds, profile=profile, progress=cb),
-                            background=True,
-                        )
+                    auto_run = bool(body.get("auto_run", False))
+                    rounds = int(body.get("rounds", 3)) if auto_run else 0
+
+                    def load_image(progress):
+                        studio.start_live_tree(bb_req, "ti2i")
+                        root = studio.session.init_ti2i_source(src_img, instruction, profile=profile, seed=seed, progress=progress)
+                        if auto_run:
+                            studio.session.ti2i_ai_takeover(parent_branch=root["id"], rounds=rounds, profile=profile, progress=progress)
+
+                    studio.run_job("Loading source image...", load_image, background=auto_run)
                     return self._send_json(studio.state_payload())
 
                 if p == "/api/ti2i-ai-takeover":
@@ -952,7 +1012,10 @@ def _make_handler(studio: StudioServer):
                 if p == "/api/human-rerun-code":
                     draft_id = str(body["draft_id"])
                     code = str(body["code"])
-                    draft = studio.session.human_rerun_code(draft_id, code)
+                    draft = studio.run_job(
+                        "Re-running draft code...",
+                        lambda _progress: studio.session.human_rerun_code(draft_id, code),
+                    )
                     return self._send_json({"draft": draft, "tree": studio.session.tree})
 
                 if p == "/api/human-fork":

@@ -1155,21 +1155,24 @@ function renderHero() {
     const i = ["flux", "qwen", "longcat"].indexOf(String(c.backbone || "flux").toLowerCase());
     return i < 0 ? 9 : i;
   };
-  const shownCases = (state.bbFilter === "all"
+  const shownCases = state.live ? state.cases : (state.bbFilter === "all"
     ? taskCases
     : taskCases.filter((c) => String(c.backbone || "flux").toLowerCase() === state.bbFilter)
   ).slice().sort((a, b) => bbRank(a) - bbRank(b));
-  const tray = $("cases");
-  tray.hidden = shownCases.length < 2 && !multiBb;
+  const tray = state.live ? $("savedSessions") : $("cases");
+  if (state.live) $("cases").hidden = true;
+  $("sessionHistory").hidden = !state.live || !shownCases.length;
+  $("sessionHistorySummary").textContent = `Saved sessions (${shownCases.length})`;
+  tray.hidden = state.live ? !shownCases.length : shownCases.length < 2 && !multiBb;
   if (!tray.hidden) {
-    const sig = shownCases.map((c) => `${c.id}:${c.backbone || ""}`).join("|");
+    const sig = shownCases.map((c) => `${c.id}:${c.backbone || ""}:${c.thumb || ""}`).join("|");
     if (tray.dataset.sig !== sig) {
       tray.dataset.sig = sig;
       tray.innerHTML = shownCases
         .map((c, i) => {
-          const brk = i > 0 && bbRank(c) !== bbRank(shownCases[i - 1]) ? " brk" : "";
+          const brk = !state.live && i > 0 && bbRank(c) !== bbRank(shownCases[i - 1]) ? " brk" : "";
           const tag = backboneShort(c.backbone);
-          const badge = multiBb ? `<em class="bb-tag ${tag.cls}">${escapeHtml(tag.text)}</em>` : "";
+          const badge = state.live || multiBb ? `<em class="bb-tag ${tag.cls}">${escapeHtml(tag.text)}</em>` : "";
           return `<button class="case${brk}" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span>${badge}</button>`;
         })
         .join("");
@@ -1186,6 +1189,7 @@ function renderHero() {
     $("ti2iInstrInput").value = tree.prompt;
   }
   const canDemo = !IS_STATIC && !state.live && state.cases.length === 0;
+  $("newSessionBtn").hidden = !state.live;
   $("heroDemoBtn").hidden = !canDemo || hasTree();
   $("demoBtn").hidden = !canDemo || !hasTree();
   $("exportBtn").hidden = IS_STATIC || !hasTree();
@@ -2578,6 +2582,7 @@ function renderControls() {
   const treeTi2i = Boolean(tree && tree.task === "ti2i");
   const showDock = state.live && hasTree();
   $("dock").hidden = !showDock;
+  $("newSessionBtn").disabled = state.busy;
   $("stageBar").hidden = !state.busy;
   if ($("ti2iStartBtn")) $("ti2iStartBtn").disabled = state.busy || !state.ti2iUploadB64;
   if ($("ti2iRunBtn")) $("ti2iRunBtn").disabled = state.busy || !state.ti2iUploadB64;
@@ -2667,15 +2672,40 @@ async function switchCase(caseId) {
   }
 }
 
+function clearSessionInputs() {
+  $("promptInput").value = "";
+  $("ti2iInstrInput").value = "";
+  $("humanInstrInput").value = "";
+  $("ti2iFileInput").value = "";
+  $("ti2iThumb").removeAttribute("src");
+  $("ti2iThumb").hidden = true;
+  $("ti2iUploadTxt").textContent = "Upload image";
+  state.ti2iUploadB64 = "";
+  state.ti2iUploadName = "";
+}
+
+async function newSession(task) {
+  if (!state.live || state.busy) return;
+  try {
+    const payload = await apiPost("/api/new-session", { task });
+    clearSessionInputs();
+    applyPayload(payload);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
 /* ---------- State in, screen out ---------- */
 
 function applyPayload(payload) {
+  const oldCase = state.activeCase;
   state.live = Boolean(payload.live);
   state.busy = Boolean(payload.busy);
   state.config = payload.config || {};
   if (Array.isArray(payload.cases)) state.cases = payload.cases;
   if (payload.active_case !== undefined) state.activeCase = payload.active_case;
   state.tree = payload.tree;
+  if (state.live && state.activeCase !== oldCase) clearSessionInputs();
   if (state.tree && state.tree.task) state.task = state.tree.task;
   if (state.activeCase) state.lastCaseByTask[state.task] = state.activeCase;
 
@@ -2685,11 +2715,16 @@ function applyPayload(payload) {
   const key = ok ? [state.activeCase, tree.prompt, tree.seed, tree.root_branch, root && root.created_at].join("|") : "";
   const fresh = key !== view.key;
   view.key = key;
-  if (fresh) fitStage();
+  if (fresh) {
+    fitStage();
+    if (state.live) $("seedInput").value = tree.seed ?? state.config.seed ?? 42;
+  }
 
   let grown = false;
   if (!ok) {
     state.selected = null;
+    state.forkTarget = null;
+    state.draft = null;
   } else {
     const previousSelected = state.selected;
     if (fresh) {
@@ -2865,6 +2900,11 @@ function bindUI() {
     const btn = e.target.closest("[data-case]");
     if (btn) switchCase(btn.dataset.case);
   });
+  $("savedSessions").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-case]");
+    if (btn) switchCase(btn.dataset.case);
+  });
+  $("newSessionBtn").addEventListener("click", () => newSession(state.task));
   const openCase = (e) => {
     const btn = e.target.closest("[data-case]");
     if (!btn || state.busy) return;
@@ -2889,6 +2929,10 @@ function bindUI() {
       if (!btn || state.busy) return;
       const nextTask = btn.dataset.task;
       if (nextTask === state.task) return;
+      if (state.live) {
+        newSession(nextTask);
+        return;
+      }
       state.task = nextTask;
       state.bbFilter = "all";
       const list = state.cases.filter((c) => (c.task || "t2i") === nextTask);
@@ -2918,6 +2962,7 @@ function bindUI() {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
+        if ($("ti2iFileInput").files[0] !== file) return;
         state.ti2iUploadB64 = String(reader.result || "");
         state.ti2iUploadName = file.name;
         if ($("ti2iThumb")) {
