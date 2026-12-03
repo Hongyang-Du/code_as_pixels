@@ -1770,7 +1770,7 @@ function initTeaser() {
 // code's output is noised back up to an earlier step, and a second path forks off the first one there and runs to
 // the result. An edit of a photograph has no first pass: the photo is already on the line, and its draft is noised
 // up once. Arrows are what the agent does; the two curves without arrowheads are the model denoising.
-const FLOW_FIRST = { t2i: ["case02_five_sparkling_trumpets"], ti2i: ["ti2i_02_bear_to_glass"] };
+const FLOW_FIRST = { ti2i: ["ti2i_02_bear_to_glass"] };
 const flow = { figs: {}, raf: 0, t0: 0, visible: false };
 
 function flowExample(task) {
