@@ -59,13 +59,13 @@
         </div>
       </div>
       <p class="tz-cap tz-cm"><b id="tzModel">Flow model</b><span>frozen</span></p>
-      <p class="fig-cap tz-desc">A coding agent edits in pixel space to enforce exact content and spatial structure, while a frozen flow model denoises the edited region to render realistic detail. The demo shows how the coding agent removes an extra sheep during denoising and turns a bear lamp into glass.</p>
+      <p class="fig-cap tz-desc">A coding agent edits in pixel space to control content and spatial layout, and a frozen flow model denoises the edited region to render realistic detail. The demo shows how the coding agent removes an extra sheep during denoising and turns a bear lamp into glass.</p>
       <i class="tz-token" id="tzToken" aria-hidden="true"><img id="tzTokImg" alt=""><svg viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></i>
     </div>
     <div class="tz-res">
       <div class="tz-stats" id="tzStats"></div>
       <p class="tz-cap tz-cr"><b>Results</b><span>on public benchmarks</span></p>
-      <p class="fig-cap tz-res-desc">Code as Pixels is a training-free framework that <b>outperforms open-source models</b>. It <b>beats Nano-Banana in image editing</b> and achieves large gains in text-to-image generation.</p>
+      <p class="fig-cap tz-res-desc">Code as Pixels is a training-free method that <b>outperforms open-source models</b>. It <b>beats Nano-Banana in image editing</b> and achieves large gains in text-to-image generation.</p>
     </div>
     </div>
     <div class="bench-tip" id="benchTip" role="status"></div>
@@ -76,13 +76,13 @@
       <h2 class="flow-h">Text to image</h2>
       <p class="flow-ask" id="flowAskT2i"></p>
       <div class="flow-fig" id="flowT2i"></div>
-      <p class="fig-cap flow-cap">At an intermediate timestep, we decode the one-step clean latent estimate for a coding agent to inspect and edit in pixel space. We then re-encode the masked region so the frozen flow model resumes denoising.</p>
+      <p class="fig-cap flow-cap">On the grey first-pass curve, we decode step 34's one-step clean latent estimate for a coding agent to inspect and edit in pixel space. Blue arrows follow the edit and re-encode the masked region to step 30, where the frozen flow model resumes denoising along the blue curve.</p>
     </div>
     <div class="flow-col" id="ti2i" hidden>
       <h2 class="flow-h">Image editing</h2>
       <p class="flow-ask" id="flowAskTi2i"></p>
       <div class="flow-fig" id="flowTi2i"></div>
-      <p class="fig-cap flow-cap">Without fine-tuning an image editor, the coding agent edits the source image in pixel space. We encode and noise the masked region to an intermediate timestep, and a frozen flow model denoises it to harmonize realism.</p>
+      <p class="fig-cap flow-cap">Without fine-tuning an image editor, the coding agent edits the source image in pixel space with no first-pass curve. Blue arrows follow the edit to encode and noise the masked region to step 17, and a frozen flow model denoises along the blue curve to harmonize realism.</p>
     </div>
   </section>
 
@@ -100,7 +100,7 @@
       <div class="mix-ends"><span>Redraws the draft</span><span>Keeps the photo</span></div>
       <div class="mix-dial" id="mixDial"><svg id="mixSvg" aria-hidden="true"></svg><i class="knob" id="mixKnob"></i></div>
       <div class="mix-cards" id="mixCards"></div>
-      <p class="fig-cap mix-note">A unified velocity formulation interpolates between SDEdit and FlowEdit via <i>λ</i>. The coding agent selects a smaller <i>λ</i> to synthesize new geometry and materials, or a larger <i>λ</i> to preserve source image structure and detail.</p>
+      <p class="fig-cap mix-note">At <i>λ</i> = 0, SDEdit denoises from the target prompt alone to redraw shapes and materials; at <i>λ</i> = 1, FlowEdit anchors the velocity to the source image to preserve fine detail. <b>The coding agent chooses any <i>λ</i> between 0 and 1 per edit to control edit strength.</b></p>
     </div>
   </section>
 
@@ -289,7 +289,7 @@
     </div>
 
     <p class="tile vw-none">Pick an edit on the tree to see its code</p>
-    <p class="fig-cap viewer-cap">The coding agent or a human user can intervene at any denoising timestep with pixel-space code edits to fork a new trajectory branch. Select any branch to inspect intermediate steps, compare results, and view the code.</p>
+    <p class="fig-cap viewer-cap">The coding agent or a human user can intervene at any denoising timestep with pixel-space code edits to fork a new trajectory branch. Click any branch to play its denoising steps, compare before and after, or read the Python code.</p>
   </section>
 
 
