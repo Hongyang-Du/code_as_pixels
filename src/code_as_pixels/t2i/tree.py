@@ -205,6 +205,23 @@ class TrajectoryTreeSession:
             self._bb = bb
         return self._bb
 
+    def switch_backbone(self, kind: str) -> str:
+        """Switch active frozen diffusion backbone (releases previous model from GPU if loaded)."""
+        kind = kind.lower().strip()
+        if kind not in ("flux", "qwen", "longcat", "sd35", "flux2"):
+            raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat, sd35, flux2.")
+        if kind != self.cfg.backbone:
+            with self._gpu_lock:
+                self.cfg.backbone = kind
+                self.cfg.steps = 0
+                self.cfg.guidance = 0.0
+                self._cond_cache.clear()
+                if self._bb is not None:
+                    self._bb = None
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+        return self.cfg.backbone
+
     def _get_cond(self, prompt: str) -> dict:
         if prompt not in self._cond_cache:
             bb = self._ensure_backbone()
@@ -860,6 +877,29 @@ class TrajectoryTreeSession:
     def human_rerun_code(self, draft_id: str, new_code: str) -> dict:
         """Re-execute user-modified Python `edit_image(img)` in the sandbox without calling the VLM or GPU."""
         d = self.tree["drafts"][draft_id]
+        if self.tree.get("task") == "ti2i":
+            parent = self.tree["branches"][d["parent_branch"]]
+            base_im = load_rgb(self.dir / parent["final_image"])
+            root_b = self.tree["branches"].get(self.tree.get("root_branch") or "b0")
+            orig_im = load_rgb(self.dir / root_b["final_image"]) if (root_b and root_b.get("final_image")) else base_im
+            allow_ext = d.get("profile", "v2") == "v2"
+            ed_arr, err = run_pixel_code(new_code, base_im, orig_image=orig_im, allow_extended=allow_ext, timeout=60)
+            if ed_arr is None:
+                raise RuntimeError(f"Code failed in sandbox: {err}")
+            return self._store_ti2i_draft(
+                parent_branch=d["parent_branch"],
+                instruction=d["instruction"],
+                summary=d["summary"],
+                diagnosis=d["diagnosis"],
+                code_plan=d["code_plan"],
+                code=new_code,
+                ti2i_cfg=d["ti2i_cfg"],
+                src_prompt=d.get("src_prompt", ""),
+                profile=d.get("profile", "v2"),
+                base_im=base_im,
+                ed_im=Image.fromarray(ed_arr),
+                draft_id=draft_id,
+            )
         parent = self.tree["branches"][d["parent_branch"]]
         frame = next(f for f in parent["frames"] if int(f["step"]) == int(d["edit_step"]))
         view_rgb = np.array(load_rgb(self.dir / frame["preview"]))
@@ -1007,6 +1047,650 @@ class TrajectoryTreeSession:
             code_plan=d["code_plan"],
             progress=progress,
         )
+
+    # -----------------------------------------------------------------------
+    # 5. Live TI2I Trajectory Tree (Source -> AI Closed-Loop Rounds -> Human Prompt Forking)
+    # -----------------------------------------------------------------------
+
+    def _ti2i_backbone_key(self) -> str:
+        bb = self.cfg.backbone.lower()
+        return bb if bb in ("flux", "qwen", "longcat") else "flux"
+
+    def init_ti2i_source(
+        self,
+        source_img: Image.Image,
+        instruction: str,
+        profile: str = "v2",
+        seed: int | None = None,
+        progress: ProgressFn | None = None,
+    ) -> dict:
+        """Initialize a new interactive TI2I session tree with root source branch `b0`."""
+        from ..sandbox.region import gen_size
+        from ..ti2i.prompts import TI2I_BACKBONE_PROFILES
+
+        bb_key = self._ti2i_backbone_key()
+        prof = TI2I_BACKBONE_PROFILES[bb_key]
+        T = int(prof["steps"])
+        src_rgb = source_img.convert("RGB")
+        w_orig, h_orig = src_rgb.size
+        H, W = gen_size(w_orig, h_orig)
+        src_resized = src_rgb.resize((W, H), Image.Resampling.LANCZOS)
+        seed_val = self.cfg.seed if seed is None else int(seed)
+        sigmas = [round(1.0 - k / T, 4) for k in range(T + 1)]
+
+        rel_src = "branches/b0/final.png"
+        save_png_atomic(np.array(src_resized), self.dir / rel_src)
+        save_png_atomic(np.array(src_resized), self.dir / "source.png")
+
+        b0 = dict(
+            id="b0",
+            label="Source Image",
+            short_summary="Original input image",
+            author="source",
+            parent_branch=None,
+            edit_step=None,
+            reentry_step=0,
+            instruction=None,
+            diagnosis="Original unedited input image.",
+            code_plan=None,
+            code=None,
+            draft=None,
+            draft_view=None,
+            mask=None,
+            mask_overlay=None,
+            diff_vs_parent=None,
+            controls=None,
+            nfe=0,
+            seconds=0.0,
+            status="done",
+            created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            frames=[
+                dict(step=0, sigma=1.0, preview=rel_src, full_preview=rel_src, has_latent=False),
+                dict(step=T, sigma=0.0, preview=rel_src, full_preview=rel_src, has_latent=False),
+            ],
+            final_image=rel_src,
+        )
+        with self._state_lock:
+            self.tree = dict(
+                version="1.0",
+                task="ti2i",
+                profile=profile,
+                prompt=instruction.strip(),
+                src_prompt="",
+                backbone=bb_key,
+                height=H,
+                width=W,
+                steps=T,
+                guidance=float(prof["cfg_default"]),
+                seed=seed_val,
+                sigmas=sigmas,
+                interactive_steps=[0, T],
+                film_steps=[0, T],
+                root_branch="b0",
+                selected_branch="b0",
+                branches={"b0": b0},
+                drafts={},
+                updated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            )
+            self.save()
+        self._emit(progress, "branch_done", branch=b0)
+        return b0
+
+    def _store_ti2i_draft(
+        self,
+        parent_branch: str,
+        instruction: str,
+        summary: str,
+        diagnosis: str,
+        code_plan: str,
+        code: str,
+        ti2i_cfg: dict,
+        src_prompt: str,
+        profile: str,
+        base_im: Image.Image,
+        ed_im: Image.Image,
+        draft_id: str | None = None,
+    ) -> dict:
+        from ..ti2i.renderer import resolve_region_state
+
+        did = draft_id or f"d_{uuid.uuid4().hex[:8]}"
+        ddir = self.dir / "drafts" / did
+        ddir.mkdir(parents=True, exist_ok=True)
+        W, H = base_im.size
+        rstate = resolve_region_state(base_im, ed_im, ti2i_cfg, H, W, torch.device("cpu"))
+        soft_px = rstate["soft_px"]
+        m_u8 = (soft_px > 0.08).astype(np.uint8)
+        ed_arr = np.array(ed_im.resize((W, H), Image.Resampling.LANCZOS))
+
+        rel_draft = f"drafts/{did}/draft.png"
+        rel_mask = f"drafts/{did}/mask.png"
+        rel_overlay = f"drafts/{did}/overlay.png"
+        save_png_atomic(ed_arr, self.dir / rel_draft)
+        save_png_atomic(np.clip(np.rint(soft_px * 255.0), 0, 255).astype(np.uint8), self.dir / rel_mask)
+        save_png_atomic(outline_mask(ed_arr, m_u8, color=(0, 185, 110), px=3, gap=6), self.dir / rel_overlay)
+
+        rec = dict(
+            id=did,
+            task="ti2i",
+            profile=profile,
+            parent_branch=parent_branch,
+            edit_step=int(ti2i_cfg.get("start_step", 12)),
+            reentry_step=int(ti2i_cfg.get("start_step", 12)),
+            instruction=instruction,
+            summary=summary,
+            diagnosis=diagnosis,
+            code_plan=code_plan,
+            code=code,
+            src_prompt=src_prompt,
+            ti2i_cfg=ti2i_cfg,
+            controls=dict(
+                mode=ti2i_cfg["mode"],
+                start_step=ti2i_cfg["start_step"],
+                lam=ti2i_cfg["lam"],
+                tar_cfg=ti2i_cfg["tar_cfg"],
+                beta=ti2i_cfg["beta"],
+                region_mode=ti2i_cfg["region_mode"],
+                mask_frac=round(float(m_u8.mean()), 5),
+            ),
+            draft_image=rel_draft,
+            mask_image=rel_mask,
+            overlay_image=rel_overlay,
+        )
+        with self._state_lock:
+            self.tree["drafts"][did] = rec
+            self.save()
+        return rec
+
+    def _ti2i_render_branch(
+        self,
+        parent_id: str,
+        ti2i_cfg: dict,
+        src_prompt: str,
+        code: str,
+        draft_im: Image.Image,
+        author: str,
+        label: str,
+        short_summary: str,
+        instruction: str,
+        diagnosis: str,
+        code_plan: str,
+        seed_offset: int = 0,
+        progress: ProgressFn | None = None,
+    ) -> dict:
+        from ..ti2i.prompts import TI2I_BACKBONE_PROFILES
+        from ..ti2i.renderer import composite_output, compute_edit_metrics, render_unified_4knob, resolve_region_state
+
+        bb_key = self._ti2i_backbone_key()
+        prof = TI2I_BACKBONE_PROFILES[bb_key]
+        T = int(self.tree.get("steps") or prof["steps"])
+        src_cfg_val = float(prof["src_cfg"])
+        parent = self.tree["branches"][parent_id]
+        base_im = load_rgb(self.dir / parent["final_image"])
+        W, H = base_im.size
+        draft_rs = draft_im.convert("RGB").resize((W, H), Image.Resampling.LANCZOS)
+
+        bid = self._next_branch_id()
+        bdir = self.dir / "branches" / bid
+        bdir.mkdir(parents=True, exist_ok=True)
+        (bdir / "edit_image.py").write_text((code or "").rstrip() + "\n")
+
+        self._emit(progress, "status", message=f"Rendering {label} ({ti2i_cfg['mode']}, s={ti2i_cfg['start_step']})...", step=0, total=T)
+        t0 = time.time()
+        mode = ti2i_cfg["mode"]
+        if mode == "code_only":
+            rstate = resolve_region_state(base_im, draft_rs, ti2i_cfg, H, W, torch.device("cpu"))
+            soft_px = rstate["soft_px"]
+            is_local = rstate["is_local"]
+            mask_frac = round(float((soft_px > 0.08).mean()), 4)
+            out_img = draft_rs.copy()
+            nfe = 0
+            sig = [round(1.0 - k / T, 4) for k in range(T + 1)]
+        else:
+            bb = self._ensure_backbone()
+            rstate = resolve_region_state(base_im, draft_rs, ti2i_cfg, H, W, bb.device)
+            soft_px = rstate["soft_px"]
+            is_local = rstate["is_local"]
+            m_lat = rstate["m_lat"]
+            mask_frac = round(float(m_lat.mean()), 4)
+            with self._gpu_lock:
+                bb.set_size(H, W)
+                sig = bb.sigmas(T)
+                z_base = bb.encode(np.array(rstate["src_for_render"]))
+                z_out = bb.encode(np.array(base_im))
+                zdraft = bb.encode(np.array(draft_rs))
+                cond_src = encode_text_lowvram(bb, src_prompt or "A realistic photograph.")
+                cond_tar = encode_text_lowvram(bb, ti2i_cfg.get("tar_prompt") or instruction)
+                seed_val = int(self.tree.get("seed", self.cfg.seed)) + seed_offset
+                out_lat, nfe = render_unified_4knob(
+                    bb,
+                    z_base,
+                    zdraft,
+                    m_lat,
+                    cond_src,
+                    cond_tar,
+                    sig,
+                    seed_val,
+                    ti2i_cfg,
+                    is_local=is_local,
+                    face_lam_lat=rstate["face_lam_lat"],
+                    z_outside=z_out,
+                    src_cfg=src_cfg_val,
+                )
+                decoded = Image.fromarray(bb.decode(out_lat))
+            out_img = composite_output(base_im, decoded, ti2i_cfg["region_mode"], soft_px, rstate["fg_alpha"])
+        render_sec = round(time.time() - t0, 2)
+
+        rel_draft = f"branches/{bid}/draft.png"
+        rel_mask = f"branches/{bid}/mask.png"
+        rel_overlay = f"branches/{bid}/mask_overlay.png"
+        rel_diff = f"branches/{bid}/diff_vs_parent.png"
+        rel_final = f"branches/{bid}/final.png"
+
+        d_arr = np.array(draft_rs)
+        out_arr = np.array(out_img)
+        m_u8 = (soft_px > 0.08).astype(np.uint8)
+        save_png_atomic(d_arr, self.dir / rel_draft)
+        save_png_atomic(np.clip(np.rint(soft_px * 255.0), 0, 255).astype(np.uint8), self.dir / rel_mask)
+        save_png_atomic(outline_mask(d_arr, m_u8, color=(0, 185, 110), px=4, gap=8), self.dir / rel_overlay)
+        save_png_atomic(change_heatmap(out_arr, np.array(base_im), gain=3.0), self.dir / rel_diff)
+        save_png_atomic(out_arr, self.dir / rel_final)
+
+        met = compute_edit_metrics(base_im, out_img, soft_px, is_local)
+        start_step = int(ti2i_cfg.get("start_step", T // 3))
+        edit_step = max(2, T - 4) if mode == "code_only" else max(2, min(T - 4, start_step))
+        sig_at = float(sig[min(edit_step, len(sig) - 1)])
+
+        branch = dict(
+            id=bid,
+            label=label,
+            short_summary=short_summary,
+            author=author,
+            parent_branch=parent_id,
+            edit_step=edit_step,
+            edit_sigma=round(sig_at, 4),
+            reentry_step=edit_step,
+            reentry_sigma=round(sig_at, 4),
+            instruction=instruction,
+            diagnosis=diagnosis,
+            code_plan=code_plan,
+            code=code,
+            draft=rel_draft,
+            draft_view=rel_draft,
+            mask=rel_mask,
+            mask_overlay=rel_overlay,
+            diff_vs_parent=rel_diff,
+            controls=dict(
+                mode=mode,
+                start_step=start_step,
+                lam=float(ti2i_cfg.get("lam", 0.3)),
+                tar_cfg=float(ti2i_cfg.get("tar_cfg", prof["cfg_default"])),
+                beta=float(ti2i_cfg.get("beta", 0.8)),
+                region_mode=ti2i_cfg.get("region_mode", "draft_mask"),
+                tar_prompt=ti2i_cfg.get("tar_prompt", ""),
+                mask_frac=mask_frac,
+            ),
+            metrics=met,
+            nfe=nfe,
+            seconds=render_sec,
+            status="done",
+            created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            frames=[dict(step=T, sigma=0.0, preview=rel_final, full_preview=rel_final, has_latent=False)],
+            final_image=rel_final,
+        )
+        with self._state_lock:
+            self.tree["sigmas"] = [round(float(s), 6) for s in sig]
+            self.tree["branches"][bid] = branch
+            self.tree["selected_branch"] = bid
+            if src_prompt and not self.tree.get("src_prompt"):
+                self.tree["src_prompt"] = src_prompt
+            self.save()
+        self._emit(progress, "branch_done", branch=branch)
+        return branch
+
+    def ti2i_human_draft(
+        self,
+        parent_branch: str,
+        instruction: str,
+        profile: str = "v2",
+        progress: ProgressFn | None = None,
+    ) -> dict:
+        """Ask VLM to draft Python pixel code + 4-knob TI2I config for a human steering prompt on `parent_branch`."""
+        from ..ti2i.prompts import PLAN_SCHEMA_V1, PLAN_SCHEMA_V2, build_plan_prompt, clamp_ti2i_config
+        from ..vlm.client import call_vlm
+
+        bb_key = self._ti2i_backbone_key()
+        parent = self.tree["branches"][parent_branch]
+        base_path = self.dir / parent["final_image"]
+        base_im = load_rgb(base_path)
+        w, h = base_im.size
+        starter = (
+            "# Identity starter — author `def edit_image(img):` from scratch if 2D code helps "
+            "(set upgrade_initial_code=true).\ndef edit_image(img):\n    return img.copy()\n"
+        )
+        self._emit(progress, "status", message=f"Planning TI2I code & sampler for '{instruction[:42]}'...")
+        plan_prompt = build_plan_prompt(instruction, (w, h), starter, 0.0, backbone=bb_key, profile=profile)
+        schema = PLAN_SCHEMA_V2 if profile == "v2" else PLAN_SCHEMA_V1
+        plan = call_vlm(
+            plan_prompt,
+            [base_path, base_path],
+            schema,
+            backend=self.cfg.vlm_backend,
+            timeout=self.cfg.vlm_timeout,
+            model=self.cfg.vlm_model,
+            reasoning=self.cfg.vlm_reasoning,
+            retries=self.cfg.vlm_retries,
+            budget=self._budget,
+            schema_name="studio_ti2i_plan",
+        )
+        ti2i_cfg = clamp_ti2i_config(plan, backbone=bb_key, profile=profile)
+        if not ti2i_cfg["tar_prompt"]:
+            ti2i_cfg["tar_prompt"] = instruction
+        src_prompt = str(plan.get("src_prompt", "")).strip() or self.tree.get("src_prompt") or "A realistic photograph."
+
+        code = starter
+        ed_im = base_im.copy()
+        if plan.get("upgrade_initial_code") and str(plan.get("new_code", "")).strip():
+            cand_code = str(plan["new_code"])
+            ed_arr, err = run_pixel_code(cand_code, base_im, orig_image=base_im, allow_extended=(profile == "v2"), timeout=60)
+            if ed_arr is not None:
+                code = cand_code
+                ed_im = Image.fromarray(ed_arr)
+
+        return self._store_ti2i_draft(
+            parent_branch=parent_branch,
+            instruction=instruction,
+            summary=(str(plan.get("code_plan") or plan.get("plan_note") or instruction).split(".")[0])[:54],
+            diagnosis=str(plan.get("plan_note", "")).strip(),
+            code_plan=str(plan.get("code_plan", "")).strip(),
+            code=code,
+            ti2i_cfg=ti2i_cfg,
+            src_prompt=src_prompt,
+            profile=profile,
+            base_im=base_im,
+            ed_im=ed_im,
+        )
+
+    def ti2i_human_fork(
+        self,
+        parent_branch: str,
+        instruction: str,
+        draft_id: str | None = None,
+        code_override: str | None = None,
+        mode: str | None = None,
+        start_step: int | None = None,
+        lam: float | None = None,
+        tar_cfg: float | None = None,
+        beta: float | None = None,
+        region_mode: str | None = None,
+        tar_prompt: str | None = None,
+        src_prompt: str | None = None,
+        profile: str = "v2",
+        progress: ProgressFn | None = None,
+    ) -> dict:
+        """Fork a new human-steered TI2I branch from `parent_branch` using `flowedit_fresh`, `unified_lambda`, or `code_only`."""
+        from ..ti2i.prompts import clamp_ti2i_config
+
+        bb_key = self._ti2i_backbone_key()
+        parent = self.tree["branches"][parent_branch]
+        base_im = load_rgb(self.dir / parent["final_image"])
+
+        if draft_id and draft_id in self.tree["drafts"]:
+            d = self.tree["drafts"][draft_id]
+            if code_override is not None and code_override.strip() != d["code"].strip():
+                d = self.human_rerun_code(draft_id, code_override)
+        elif code_override and code_override.strip():
+            ed_arr, err = run_pixel_code(code_override, base_im, orig_image=base_im, allow_extended=(profile == "v2"), timeout=60)
+            if ed_arr is None:
+                raise RuntimeError(f"Code failed in sandbox: {err}")
+            raw_cfg = dict(
+                mode=mode or "unified_lambda",
+                region_mode=region_mode or "draft_mask",
+                tar_prompt=tar_prompt or instruction,
+            )
+            if start_step is not None:
+                raw_cfg["start_step"] = start_step
+            if lam is not None:
+                raw_cfg["lam"] = lam
+            if tar_cfg is not None:
+                raw_cfg["tar_cfg"] = tar_cfg
+            if beta is not None:
+                raw_cfg["beta"] = beta
+            tcfg = clamp_ti2i_config(raw_cfg, backbone=bb_key, profile=profile)
+            d = self._store_ti2i_draft(
+                parent_branch=parent_branch,
+                instruction=instruction,
+                summary=instruction[:54],
+                diagnosis="Direct user-authored pixel code edit.",
+                code_plan="",
+                code=code_override,
+                ti2i_cfg=tcfg,
+                src_prompt=src_prompt or self.tree.get("src_prompt") or "A realistic photograph.",
+                profile=profile,
+                base_im=base_im,
+                ed_im=Image.fromarray(ed_arr),
+            )
+        else:
+            d = self.ti2i_human_draft(parent_branch, instruction, profile=profile, progress=progress)
+
+        merged = dict(d["ti2i_cfg"])
+        if mode in ("flowedit_fresh", "unified_lambda", "code_only"):
+            merged["mode"] = mode
+        if start_step is not None:
+            merged["start_step"] = int(start_step)
+        if lam is not None:
+            merged["lam"] = float(lam)
+        if tar_cfg is not None:
+            merged["tar_cfg"] = float(tar_cfg)
+        if beta is not None:
+            merged["beta"] = float(beta)
+        if region_mode:
+            merged["region_mode"] = region_mode
+        if tar_prompt and tar_prompt.strip():
+            merged["tar_prompt"] = tar_prompt.strip()
+        final_cfg = clamp_ti2i_config(merged, backbone=bb_key, profile=profile)
+        if not final_cfg["tar_prompt"]:
+            final_cfg["tar_prompt"] = instruction
+
+        draft_im = load_rgb(self.dir / d["draft_image"])
+        human_count = sum(1 for b in self.tree["branches"].values() if b["author"] == "human") + 1
+        mode_tag = "code_only" if final_cfg["mode"] == "code_only" else f"{final_cfg['mode']} · λ={final_cfg['lam']:.2f} · s{final_cfg['start_step']}"
+        return self._ti2i_render_branch(
+            parent_id=d["parent_branch"],
+            ti2i_cfg=final_cfg,
+            src_prompt=src_prompt or d.get("src_prompt") or "A realistic photograph.",
+            code=d["code"],
+            draft_im=draft_im,
+            author="human",
+            label=f"Human Branch {human_count}",
+            short_summary=f"{d['summary'] or instruction[:36]} ({mode_tag})",
+            instruction=instruction,
+            diagnosis=d["diagnosis"],
+            code_plan=d["code_plan"],
+            seed_offset=len(self.tree["branches"]) * 13,
+            progress=progress,
+        )
+
+    def ti2i_ai_takeover(
+        self,
+        parent_branch: str | None = None,
+        rounds: int = 3,
+        profile: str = "v2",
+        progress: ProgressFn | None = None,
+    ) -> list[dict]:
+        """Run autonomous multi-round closed-loop TI2I refinement, adding each round live as a tree branch."""
+        from ..ti2i.prompts import (
+            FINAL_SELECT_SCHEMA,
+            PLAN_SCHEMA_V1,
+            PLAN_SCHEMA_V2,
+            REVIEW_SCHEMA_V1,
+            REVIEW_SCHEMA_V2,
+            build_final_select_prompt,
+            build_plan_prompt,
+            build_review_prompt,
+            clamp_ti2i_config,
+        )
+        from ..vlm.client import call_vlm
+
+        bb_key = self._ti2i_backbone_key()
+        root_id = parent_branch or self.tree.get("root_branch") or "b0"
+        root_b = self.tree["branches"][root_id]
+        source_path = self.dir / root_b["final_image"]
+        source_im = load_rgb(source_path)
+        w, h = source_im.size
+        instruction = str(self.tree.get("prompt", "")).strip()
+        if not instruction:
+            raise RuntimeError("No edit instruction set on this TI2I session.")
+
+        starter = (
+            "# Identity starter — author `def edit_image(img):` from scratch if 2D code helps "
+            "(set upgrade_initial_code=true).\ndef edit_image(img):\n    return img.copy()\n"
+        )
+        self._emit(progress, "status", message="AI Round-0 planner inspecting source image...")
+        plan_prompt = build_plan_prompt(instruction, (w, h), starter, 0.0, backbone=bb_key, profile=profile)
+        plan = call_vlm(
+            plan_prompt,
+            [source_path, source_path],
+            PLAN_SCHEMA_V2 if profile == "v2" else PLAN_SCHEMA_V1,
+            backend=self.cfg.vlm_backend,
+            timeout=self.cfg.vlm_timeout,
+            model=self.cfg.vlm_model,
+            reasoning=self.cfg.vlm_reasoning,
+            retries=self.cfg.vlm_retries,
+            budget=self._budget,
+            schema_name="studio_ti2i_ai_plan",
+        )
+        src_prompt = str(plan.get("src_prompt", "")).strip() or "A realistic photograph."
+        cur_cfg = clamp_ti2i_config(plan, backbone=bb_key, profile=profile)
+        if not cur_cfg["tar_prompt"]:
+            cur_cfg["tar_prompt"] = instruction
+
+        cur_code = starter
+        cur_draft = source_im.copy()
+        cur_action = "INIT_PLAN"
+        if plan.get("upgrade_initial_code") and str(plan.get("new_code", "")).strip():
+            ed_arr, _ = run_pixel_code(plan["new_code"], source_im, orig_image=source_im, allow_extended=(profile == "v2"), timeout=60)
+            if ed_arr is not None:
+                cur_code = str(plan["new_code"])
+                cur_draft = Image.fromarray(ed_arr)
+                cur_action = "INIT_UPGRADED_CODE"
+
+        created: list[dict] = []
+        rounds_hist: list[dict] = []
+        cur_parent = root_id
+        max_r = max(1, min(3, int(rounds)))
+
+        for r_idx in range(1, max_r + 1):
+            mode_tag = "code_only" if cur_cfg["mode"] == "code_only" else f"{cur_cfg['mode']} · λ={cur_cfg['lam']:.2f} · s{cur_cfg['start_step']}"
+            chain_tag = f"Chain on R{r_idx - 1}" if cur_parent != root_id else f"Round {r_idx}"
+            br = self._ti2i_render_branch(
+                parent_id=cur_parent,
+                ti2i_cfg=cur_cfg,
+                src_prompt=src_prompt,
+                code=cur_code,
+                draft_im=cur_draft,
+                author="ai",
+                label=f"AI Round {r_idx}",
+                short_summary=f"{chain_tag} ({mode_tag})",
+                instruction=instruction,
+                diagnosis=str(plan.get("plan_note", "")).strip() if r_idx == 1 else "",
+                code_plan=cur_action,
+                seed_offset=(r_idx - 1) * 7,
+                progress=progress,
+            )
+            created.append(br)
+            rounds_hist.append(dict(round=r_idx, action_taken=cur_action, config=cur_cfg))
+
+            if r_idx < max_r:
+                self._emit(progress, "status", message=f"AI Critic reviewing Round {r_idx}/{max_r}...")
+                rev_prompt = build_review_prompt(
+                    instruction,
+                    src_prompt,
+                    r_idx,
+                    max_r,
+                    (w, h),
+                    float(br["controls"].get("mask_frac", 0.0)),
+                    cur_cfg,
+                    cur_code,
+                    rounds_hist,
+                    backbone=bb_key,
+                    profile=profile,
+                )
+                rev = call_vlm(
+                    rev_prompt,
+                    [source_path, self.dir / br["draft"], self.dir / br["final_image"]],
+                    REVIEW_SCHEMA_V2 if profile == "v2" else REVIEW_SCHEMA_V1,
+                    backend=self.cfg.vlm_backend,
+                    timeout=self.cfg.vlm_timeout,
+                    model=self.cfg.vlm_model,
+                    reasoning=self.cfg.vlm_reasoning,
+                    retries=self.cfg.vlm_retries,
+                    budget=self._budget,
+                    schema_name="studio_ti2i_review",
+                )
+                with self._state_lock:
+                    self.tree["branches"][br["id"]]["diagnosis"] = str(rev.get("diagnosis", "")).strip()
+                    self.save()
+                act = rev.get("action", "ACCEPT")
+                if act == "ACCEPT":
+                    with self._state_lock:
+                        self.tree["branches"][br["id"]]["ai_accepted"] = True
+                        self.tree["branches"][br["id"]]["winner"] = True
+                        self.tree["selected_branch"] = br["id"]
+                        self.save()
+                    self._emit(progress, "ai_accept", branch_id=br["id"], diagnosis=rev.get("diagnosis", ""))
+                    break
+
+                next_cfg = clamp_ti2i_config(rev, backbone=bb_key, profile=profile)
+                if not next_cfg["tar_prompt"]:
+                    next_cfg["tar_prompt"] = cur_cfg["tar_prompt"]
+
+                if act == "REVISE_CODE_AND_RERUN" and str(rev.get("new_code", "")).strip():
+                    ed_arr, _ = run_pixel_code(rev["new_code"], source_im, orig_image=source_im, allow_extended=(profile == "v2"), timeout=60)
+                    if ed_arr is not None:
+                        cur_code = str(rev["new_code"])
+                        cur_draft = Image.fromarray(ed_arr)
+                        cur_parent = root_id
+                        cur_action = "REVISE_CODE_AND_RERUN"
+                    else:
+                        cur_action = "TUNE_SAMPLER"
+                elif act == "CHAIN_CODE_ON_OUTPUT" and str(rev.get("new_code", "")).strip():
+                    prev_im = load_rgb(self.dir / br["final_image"])
+                    ed_arr, _ = run_pixel_code(rev["new_code"], prev_im, orig_image=source_im, allow_extended=(profile == "v2"), timeout=60)
+                    if ed_arr is not None:
+                        cur_code = str(rev["new_code"])
+                        cur_draft = Image.fromarray(ed_arr)
+                        cur_parent = br["id"]
+                        cur_action = "CHAIN_CODE_ON_OUTPUT"
+                    else:
+                        cur_action = "TUNE_SAMPLER"
+                else:
+                    cur_parent = root_id
+                    cur_action = "TUNE_SAMPLER"
+                cur_cfg = next_cfg
+            elif len(created) > 1:
+                self._emit(progress, "status", message="AI selecting best TI2I round...")
+                sel_prompt = build_final_select_prompt(instruction, cur_cfg["region_mode"], rounds_hist)
+                imgs = [source_path] + [self.dir / c["final_image"] for c in created]
+                sel = call_vlm(
+                    sel_prompt,
+                    imgs,
+                    FINAL_SELECT_SCHEMA,
+                    backend=self.cfg.vlm_backend,
+                    timeout=self.cfg.vlm_timeout,
+                    model=self.cfg.vlm_model,
+                    reasoning=self.cfg.vlm_reasoning,
+                    retries=self.cfg.vlm_retries,
+                    budget=self._budget,
+                    schema_name="studio_ti2i_select",
+                )
+                best_idx = min(max(1, int(sel.get("best_round", len(created)))), len(created))
+                win_id = created[best_idx - 1]["id"]
+                with self._state_lock:
+                    self.tree["selected_branch"] = win_id
+                    self.tree["branches"][win_id]["winner"] = True
+                    self.tree["branches"][win_id]["selection_reason"] = str(sel.get("reason", "")).strip()
+                    self.save()
+        return created
 
 
 # ---------------------------------------------------------------------------
@@ -1190,8 +1874,11 @@ def import_ti2i_trace_to_tree(trace_dir: str | Path, out_dir: str | Path) -> Pat
 
     res = trace.get("resolution") or [1024, 1024]
     H, W = (int(res[0]), int(res[1])) if isinstance(res, list) and len(res) == 2 else (1024, 1024)
-    backbone = str(trace.get("backbone") or ("qwen" if "qwen" in str(src).lower() else "flux"))
-    T = 40 if backbone == "qwen" else 28
+    backbone = str(
+        trace.get("backbone")
+        or ("longcat" if "longcat" in str(src).lower() else ("qwen" if "qwen" in str(src).lower() else "flux"))
+    )
+    T = 40 if backbone in ("qwen", "longcat") else 28
     sigmas = [round(1.0 - k / T, 4) for k in range(T + 1)]
 
     rel_src = _copy_if(src / "source.png", "branches/b0/final.png")

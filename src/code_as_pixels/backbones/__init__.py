@@ -6,6 +6,7 @@ from .flow import (
     DEFAULT_MODEL_REPOS,
     FlowBackbone,
     Hook,
+    LongCatImageBackbone,
     QwenImageBackbone,
     ReinjectPolicy,
     TrajectoryState,
@@ -19,15 +20,17 @@ from .flux2 import FLUX2_SETTINGS, Flux2Backbone
 
 
 def create_backbone(kind: str, **kwargs):
-    """Instantiate a frozen white-box flow backbone (`flux`, `qwen`, `sd35`, or `flux2`)."""
+    """Instantiate a frozen white-box flow backbone (`flux`, `qwen`, `longcat`, `sd35`, or `flux2`)."""
     kind = kind.lower()
     if kind == "qwen":
         return QwenImageBackbone(**kwargs)
+    if kind == "longcat":
+        return LongCatImageBackbone(**kwargs)
     if kind == "flux2":
         return Flux2Backbone(**kwargs)
     if kind in ("flux", "sd35"):
         return FlowBackbone(kind, **kwargs)
-    raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, sd35, flux2.")
+    raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat, sd35, flux2.")
 
 
 __all__ = [
@@ -36,6 +39,7 @@ __all__ = [
     "FlowBackbone",
     "Flux2Backbone",
     "Hook",
+    "LongCatImageBackbone",
     "QwenImageBackbone",
     "ReinjectPolicy",
     "TrajectoryState",

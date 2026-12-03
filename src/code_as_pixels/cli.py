@@ -340,7 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_t2i.add_argument("--prompt", default="", help="Single text prompt to generate")
     p_t2i.add_argument("--manifest", type=Path, default=None, help="Batch JSONL file with {'prompt': ...} lines")
     p_t2i.add_argument("--out", type=Path, required=True, help="Output directory")
-    p_t2i.add_argument("--backbone", choices=("flux", "qwen", "sd35", "flux2"), default="flux")
+    p_t2i.add_argument("--backbone", choices=("flux", "qwen", "longcat", "sd35", "flux2"), default="flux")
     p_t2i.add_argument("--strategy", choices=("filmstrip", "adaptive", "multi-proposal"), default="filmstrip")
     p_t2i.add_argument("--model-path", default=None, help="Optional local path or HF repo override for the backbone")
     p_t2i.add_argument("--height", type=int, default=0, help="Output height (0 = backbone default)")
@@ -370,11 +370,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ti2i.add_argument("--manifest", type=Path, default=None, help="Batch JSONL manifest")
     p_ti2i.add_argument("--benchmark", choices=("custom", "gedit_v1", "imgedit_basic", "gedit_v2", "risebench_pp"), default="custom")
     p_ti2i.add_argument("--out", type=Path, required=True, help="Output directory")
-    p_ti2i.add_argument("--backbone", choices=("flux", "qwen"), default="qwen")
+    p_ti2i.add_argument("--backbone", choices=("flux", "qwen", "longcat"), default="qwen")
     p_ti2i.add_argument("--profile", choices=("v2", "v1"), default="v2", help="v2: 5 semantic masks + NPR style filters; v1: 2-mode global/draft_mask")
     p_ti2i.add_argument("--model-path", default=None, help="Optional local path or HF repo override for the backbone")
     p_ti2i.add_argument("--model-name", default="", help="Optional output subfolder name under official_outputs/")
-    p_ti2i.add_argument("--steps", type=int, default=0, help="Denoising steps (0 = 28 for flux, 40 for qwen)")
+    p_ti2i.add_argument("--steps", type=int, default=0, help="Denoising steps (0 = 28 for flux, 40 for qwen/longcat)")
     p_ti2i.add_argument("--max-rounds", type=int, default=3, help="Max closed-loop refinement rounds (1-3)")
     p_ti2i.add_argument("--prompt-mode", choices=("agent", "fixed_instruction"), default="agent")
     p_ti2i.add_argument("--disable-style-ref-color", action="store_true", help="Disable optional Cholesky palette reference transfer")
@@ -394,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dl.add_argument(
         "models",
         nargs="+",
-        help="Model aliases (flux, qwen, sd35, flux2, all) or explicit HuggingFace repo IDs",
+        help="Model aliases (flux, qwen, longcat, sd35, flux2, all) or explicit HuggingFace repo IDs",
     )
     p_dl.add_argument("--cache-dir", default=None, help="Optional HuggingFace cache directory (defaults to HF_HOME)")
     p_dl.add_argument("--local-dir", default=None, help="Optional directory to materialize standalone model folders")
@@ -410,13 +410,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.set_defaults(func=_cmd_prepare_benchmarks)
 
     # --- studio ---
-    p_st = sub.add_parser("studio", help="Launch interactive T2I Trajectory Tree Studio (Live GPU or Offline Explorer)")
+    p_st = sub.add_parser("studio", help="Launch interactive T2I & TI2I Trajectory Tree Studio (Live GPU or Offline Explorer)")
     p_st.add_argument("--dir", type=Path, default=Path("outputs/studio_session"), help="Session folder (tree.json or trace.json)")
-    p_st.add_argument("--live", action="store_true", help="Enable Live GPU generation, AI Takeover, and Human-in-the-Loop forking")
-    p_st.add_argument("--demo", action="store_true", help="Populate session with the built-in interactive demo tree")
+    p_st.add_argument("--live", action="store_true", help="Enable Live GPU T2I/TI2I generation, AI Takeover, and Human-in-the-Loop forking")
+    p_st.add_argument("--demo", action="store_true", help="Populate session with the built-in interactive T2I + TI2I demo gallery")
     p_st.add_argument("--host", default="127.0.0.1")
     p_st.add_argument("--port", type=int, default=7860)
-    p_st.add_argument("--backbone", choices=("flux", "qwen", "sd35", "flux2"), default="flux")
+    p_st.add_argument("--backbone", choices=("flux", "qwen", "longcat", "sd35", "flux2"), default="flux")
     p_st.add_argument("--model-path", default=None)
     p_st.add_argument("--height", type=int, default=0)
     p_st.add_argument("--width", type=int, default=0)

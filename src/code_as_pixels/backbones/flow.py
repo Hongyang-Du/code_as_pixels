@@ -19,6 +19,7 @@ import torch.nn.functional as F
 DEFAULT_MODEL_REPOS: dict[str, str] = {
     "flux": "black-forest-labs/FLUX.1-dev",
     "qwen": "Qwen/Qwen-Image",
+    "longcat": "meituan-longcat/LongCat-Image",
     "sd35": "stabilityai/stable-diffusion-3.5-medium",
     "flux2": "black-forest-labs/FLUX.2-dev",
 }
@@ -168,6 +169,8 @@ class FlowBackbone:
     def create(cls, kind: str, **kw) -> "FlowBackbone":
         if kind == "qwen":
             return QwenImageBackbone(**kw)
+        if kind == "longcat":
+            return LongCatImageBackbone(**kw)
         if kind == "flux2":
             from .flux2 import Flux2Backbone
 
@@ -488,3 +491,154 @@ class QwenImageBackbone(FlowBackbone):
         x = torch.from_numpy(rgb).permute(2, 0, 1)[None, :, None].float().to(self.device) / 127.5 - 1
         z = self.vae.encode(x.to(torch.bfloat16)).latent_dist.mode()[:, :, 0].float()
         return (z - self.lat_mean) / self.lat_std
+
+
+class LongCatImageBackbone(FlowBackbone):
+    """Frozen LongCat-Image (6B MMDiT + Qwen2.5-VL-7B text encoder + FLUX-compatible 16-ch AutoencoderKL).
+
+    Follows diffusers' LongCatImagePipeline: dynamic-shift FlowMatchEulerDiscreteScheduler,
+    True CFG with empty negative prompt `""` and clamped norm renormalization, without internal
+    prompt rewriting (contrastive src/tar prompts are authored directly by the planner).
+    Automatically swaps `text_encoder` (~15 GB) and `transformer` (~12 GB) on GPUs with <36 GB VRAM.
+    """
+
+    def __init__(
+        self,
+        device: str = "cuda",
+        height: int = 1024,
+        width: int = 1024,
+        model_path: str | None = None,
+        low_vram: Optional[bool] = None,
+        load_text_encoders: bool = True,
+        load_denoiser: bool = True,
+    ):
+        from diffusers import LongCatImagePipeline
+
+        self.kind = "longcat"
+        self.device = device
+        if low_vram is None:
+            try:
+                dev = torch.device(device)
+                idx = dev.index if dev.index is not None else torch.cuda.current_device()
+                total_bytes = torch.cuda.get_device_properties(idx).total_memory
+                low_vram = total_bytes < 36 * (1024**3)
+            except Exception:
+                low_vram = False
+        self.low_vram = bool(low_vram)
+
+        model_src = resolve_model_source("longcat", model_path)
+        skip: dict[str, None] = {}
+        if not load_text_encoders:
+            skip.update(text_encoder=None, tokenizer=None)
+        if not load_denoiser:
+            skip.update(transformer=None, vae=None)
+
+        self.pipe = LongCatImagePipeline.from_pretrained(model_src, torch_dtype=torch.bfloat16, **skip)
+        self.pipe.set_progress_bar_config(disable=True)
+
+        if self.low_vram and load_text_encoders and load_denoiser:
+            if self.pipe.vae is not None:
+                self.pipe.vae.to(device)
+            self._gpu_resident = "none"
+        else:
+            self.pipe.to(device)
+            self._gpu_resident = "both"
+
+        self.vae = self.pipe.vae
+        if self.vae is not None:
+            self.sf = self.vae.config.scaling_factor
+            self.shift = self.vae.config.shift_factor or 0.0
+        else:
+            self.sf, self.shift = 1.0, 0.0
+        self.default_steps, self.cfg = 50, 4.5
+        self._neg_cache: Optional[tuple[torch.Tensor, torch.Tensor]] = None
+        self.set_size(height, width)
+
+    def _ensure_gpu(self, which: str) -> None:
+        if not self.low_vram or self._gpu_resident in (which, "both"):
+            return
+        if which == "text_encoder":
+            if self._gpu_resident == "transformer" and self.pipe.transformer is not None:
+                self.pipe.transformer.to("cpu")
+                torch.cuda.empty_cache()
+            if self.pipe.text_encoder is not None:
+                self.pipe.text_encoder.to(self.device)
+            self._gpu_resident = "text_encoder"
+        elif which == "transformer":
+            if self._gpu_resident == "text_encoder" and self.pipe.text_encoder is not None:
+                self.pipe.text_encoder.to("cpu")
+                torch.cuda.empty_cache()
+            if self.pipe.transformer is not None:
+                self.pipe.transformer.to(self.device)
+            self._gpu_resident = "transformer"
+        else:
+            raise ValueError(which)
+
+    @torch.no_grad()
+    def encode_text(self, prompt: str) -> dict:
+        self._ensure_gpu("text_encoder")
+        pe, tids = self.pipe.encode_prompt(prompt=prompt)
+        if self._neg_cache is None:
+            ne, ntids = self.pipe.encode_prompt(prompt="")
+            self._neg_cache = (ne.detach().cpu(), ntids.detach().cpu())
+        ne_dev = self._neg_cache[0].to(self.device)
+        ntids_dev = self._neg_cache[1].to(self.device)
+        return dict(pe=pe, tids=tids, ne=ne_dev, ntids=ntids_dev)
+
+    def sigmas(self, T: int) -> list[float]:
+        from diffusers.pipelines.longcat_image.pipeline_longcat_image import calculate_shift
+
+        sch = self.pipe.scheduler
+        seq = (self.lat_hw[0] // 2) * (self.lat_hw[1] // 2)
+        mu = calculate_shift(
+            seq,
+            sch.config.get("base_image_seq_len", 256),
+            sch.config.get("max_image_seq_len", 4096),
+            sch.config.get("base_shift", 0.5),
+            sch.config.get("max_shift", 1.15),
+        )
+        sch.set_timesteps(sigmas=np.linspace(1.0, 1.0 / T, T), mu=mu, device=self.device)
+        return [float(s) for s in sch.sigmas.cpu()]
+
+    @torch.no_grad()
+    def velocity(self, x: torch.Tensor, sigma: float, cond: dict) -> torch.Tensor:
+        from diffusers.pipelines.longcat_image.pipeline_longcat_image import prepare_pos_ids
+
+        self._ensure_gpu("transformer")
+        p, dt = self.pipe, torch.bfloat16
+        H, W = self.lat_hw
+        packed = p._pack_latents(x.to(dt), 1, 16, H, W)
+        img_ids = prepare_pos_ids(
+            modality_id=1,
+            type="image",
+            start=(p.tokenizer_max_length, p.tokenizer_max_length),
+            height=H // 2,
+            width=W // 2,
+        ).to(self.device)
+        t = torch.full((1,), sigma, device=self.device, dtype=dt)
+        c = p.transformer(
+            hidden_states=packed,
+            timestep=t,
+            guidance=None,
+            encoder_hidden_states=cond["pe"],
+            txt_ids=cond["tids"],
+            img_ids=img_ids,
+            return_dict=False,
+        )[0].float()
+        if abs(float(self.cfg) - 1.0) < 1e-6:
+            out = c
+        else:
+            u = p.transformer(
+                hidden_states=packed,
+                timestep=t,
+                encoder_hidden_states=cond["ne"],
+                txt_ids=cond["ntids"],
+                img_ids=img_ids,
+                return_dict=False,
+            )[0].float()
+            comb = u + float(self.cfg) * (c - u)
+            cond_norm = torch.norm(c, dim=-1, keepdim=True)
+            noise_norm = torch.norm(comb, dim=-1, keepdim=True)
+            scale = (cond_norm / (noise_norm + 1e-8)).clamp(min=0.0, max=1.0)
+            out = comb * scale
+        return p._unpack_latents(out, self.h, self.w, 8).float()
