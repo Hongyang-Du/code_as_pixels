@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://hongyang-du.github.io/code_as_pixels/">
-    <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Interactive Blog"/>
+    <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Blog"/>
   </a>
   <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
   <a href="LICENSE">
