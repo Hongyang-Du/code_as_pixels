@@ -22,14 +22,14 @@
 
 <p>
   <a href="https://hongyang-du.github.io/code_as_pixels/">
-    <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Interactive Blog"/>
+    <img src="https://img.shields.io/badge/Project%20Page-Interactive%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Interactive Blog"/>
   </a>
-  <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?style=for-the-badge&logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
+  <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
   <a href="#model--vlm-setup">
-    <img src="https://img.shields.io/badge/Backbones-FLUX%20%7C%20Qwen%20%7C%20LongCat-1d1d1f?style=for-the-badge" alt="Backbones"/>
+    <img src="https://img.shields.io/badge/Backbones-FLUX%20%7C%20Qwen%20%7C%20LongCat-4c4c52" alt="Backbones"/>
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-34c759?style=for-the-badge" alt="MIT License"/>
+    <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT License"/>
   </a>
 </p>
 
