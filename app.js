@@ -48,6 +48,7 @@ const $ = (id) => document.getElementById(id);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STATIC_SITE = window.__CAP_STATIC_SITE__ ? String(window.__CAP_STATIC_SITE__).replace(/\/+$/, "") : "";
 const IS_STATIC = Boolean(window.__CAP_STATIC_TREE__ || window.__CAP_STATIC_GALLERY__ || STATIC_SITE);
+const IS_STUDIO_APP = !STATIC_SITE;
 
 const ICON = {
   play: '<svg viewBox="0 0 16 16"><path d="M4.5 2.6v10.8L13.4 8z" fill="currentColor"/></svg>',
@@ -415,11 +416,12 @@ function layoutEdit(tree, W) {
   const xP = F / 2 + 6;
   const xR = W - F / 2 - 6;
   const xD = xP + F / 2 + (big ? 40 : mid ? 28 : 16) + D / 2;
-  const xb = xR - F / 2;
+  const xSide = Math.max(xP, xR - (big ? 200 : mid ? 138 : 94));
   const y0 = pad + Math.max(F / 2, Hmax + 4);
   const n = (v) => Math.round(v * 10) / 10;
   const { root, rows } = editOrder(tree);
   const lanes = {};
+  const childrenSeen = new Map();
   lanes[root.id] = {
     b: root, i: -1, root: true, y: y0, xs: xP, hasStart: true, keys: [],
     startSrc: mediaUrl(root.final_image || "", FULL_W),
@@ -429,11 +431,17 @@ function layoutEdit(tree, W) {
     const k = editKnobs(tree, b);
     const y = y0 + i * pitch;
     const p = lanes[b.parent_branch];
+    const sibling = childrenSeen.get(b.parent_branch) || 0;
+    childrenSeen.set(b.parent_branch, sibling + 1);
+    const sideFork = !p.root && sibling > 0;
     const draft = b.draft_view || b.draft || "";
     const hasRun = k.mode !== "code_only";
     const hasStart = hasRun && Boolean(draft);
     const xa = hasStart ? xD + D / 2 : xD - D / 2;
-    const fin = { fin: true, step: T, x: xR, src: mediaUrl(b.final_image || "", FULL_W), thumb: mediaUrl(b.final_image || "", THUMB_W), latent: false };
+    let finalX = xR;
+    if (!hasRun && !p.root) finalX = sideFork ? (p.fin.x === xR ? xSide : xR) : p.fin.x;
+    const xb = finalX - F / 2;
+    const fin = { fin: true, step: T, x: finalX, src: mediaUrl(b.final_image || "", FULL_W), thumb: mediaUrl(b.final_image || "", THUMB_W), latent: false };
     const ln = (lanes[b.id] = {
       b, i, root: false, k, y, xs: xD, xa, xb, hasStart, fin, keys: [fin], drop: false,
       startSrc: hasStart ? mediaUrl(draft, FRAME_W) : "",
@@ -447,17 +455,33 @@ function layoutEdit(tree, W) {
       ln.link = i === 0
         ? linkGeom(xP + F / 2, y, `M${xP + F / 2} ${y}H${xt}`)
         : linkGeom(xP, y0 + F / 2, `M${xP} ${y0 + F / 2}V${y - r}Q${xP} ${y} ${xP + r} ${y}H${xt}`);
+    } else if (sideFork) {
+      // Bypass the earlier sibling's subtree so the new edge leaves the actual parent.
+      const ys = p.y + F / 2;
+      const xe = hasRun ? (hasStart ? xD : xa) : finalX;
+      const ye = y - (hasRun ? (hasStart ? D / 2 : 0) : F / 2);
+      const clearance = rows.slice(p.i + 1, i).map((row) => {
+        const other = lanes[row.id];
+        return Math.min(other.fin.x - F / 2, other.hasStart ? other.xs - D / 2 : W);
+      });
+      const gx = Math.max(6, Math.min(xe - 18, p.fin.x - F / 2, ...clearance) - 8 * Math.min(sibling, 4));
+      const sy = n(ys + 12 + 6 * Math.min(sibling, 4));
+      const ey = n(y - (hasRun ? Hmax + 13 : F / 2 + 10));
+      const q = Math.max(2, Math.min(10, (xe - gx) / 2, (ey - sy) / 4));
+      ln.link = linkGeom(p.fin.x, ys, `M${p.fin.x} ${ys}C${p.fin.x} ${sy} ${gx} ${sy - q} ${gx} ${sy + q}V${ey - q}Q${gx} ${ey} ${gx + q} ${ey}H${xe - q}Q${xe} ${ey} ${xe} ${ey + q}V${ye}`);
     } else if (!hasRun) {
       ln.drop = true;
-      ln.link = linkGeom(xR, p.y + F / 2, `M${xR} ${p.y + F / 2}V${y - F / 2}`);
+      ln.link = linkGeom(finalX, p.y + F / 2, `M${finalX} ${p.y + F / 2}V${y - F / 2}`);
     } else {
       // Built on an earlier result: leave it downward, cross in the gap above this row, come in from the top.
       const ys = p.y + F / 2;
       const yc = n(y - Hmax - 13);
       const xe = hasStart ? xD : xa;
       const ye = y - (hasStart ? D / 2 : 0);
-      const q = Math.max(4, Math.min(14, yc - ys, ye - yc));
-      ln.link = linkGeom(xR, ys, `M${xR} ${ys}V${yc - q}Q${xR} ${yc} ${xR - q} ${yc}H${xe + q}Q${xe} ${yc} ${xe} ${yc + q}V${ye}`);
+      const xp0 = p.fin.x;
+      const direction = Math.sign(xe - xp0);
+      const q = Math.max(0, Math.min(14, yc - ys, ye - yc, Math.abs(xe - xp0) / 2));
+      ln.link = linkGeom(xp0, ys, `M${xp0} ${ys}V${yc - q}Q${xp0} ${yc} ${xp0 + direction * q} ${yc}H${xe - direction * q}Q${xe} ${yc} ${xe} ${yc + q}V${ye}`);
     }
 
     if (hasRun) {
@@ -491,7 +515,7 @@ function editMarkup(L) {
     const mix = editMix(k);
     const act = editAction(b);
     const badge = `<span class="bd a-${b.author === "human" ? "human" : "ai"}">${b.author === "human" ? ICON.human : ICON.code}</span>`;
-    dim += `<path class="rail" d="${ln.link.d}"/>`;
+    dim += `<path class="rail" data-parent="${escapeHtml(b.parent_branch)}" data-child="${id}" d="${ln.link.d}"/>`;
     if (ln.run) {
       dim += `<path class="rail env${k.fresh ? " steps" : ""}" style="--gap:${ln.gap}" d="${ln.env}"/><path class="rail" d="${ln.path}"/>`;
     }
@@ -509,7 +533,7 @@ function editMarkup(L) {
       thumbs += `<span class="lb duo${ln.drop ? " end" : ""}" data-lb="${id}" style="left:${left}px;top:${top}px;width:${room}px"><b>${head}</b><i>${escapeHtml(act)}</i></span>`;
     }
     const ok = b.winner || b.ai_accepted ? `<span class="bd ok">${ICON.check}</span>` : "";
-    thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(`${name}, ${act}`)}" style="left:${L.xR - half}px;top:${ln.y - half}px;width:${L.F}px;height:${L.F}px">${img(ln.fin.thumb)}${ln.hasStart ? "" : badge}${ok}</button>`;
+    thumbs += `<button class="tn final" type="button" data-bid="${id}" data-kind="final" aria-label="${escapeHtml(`${name}, ${act}`)}" style="left:${ln.fin.x - half}px;top:${ln.y - half}px;width:${L.F}px;height:${L.F}px">${img(ln.fin.thumb)}${ln.hasStart ? "" : badge}${ok}</button>`;
   }
   return { dim, thumbs };
 }
@@ -523,7 +547,7 @@ function buildEditChain(L, tree, id) {
   let u = 0;
   for (const b of chain.slice(1)) {
     const ln = L.lanes[b.id];
-    segs.push({ kind: "link", bid: b.id, author: "ai", link: ln.link, u0: u, len: ln.link.len });
+    segs.push({ kind: "link", bid: b.id, author: b.author === "human" ? "human" : "ai", link: ln.link, u0: u, len: ln.link.len });
     u += ln.link.len;
     if (ln.run) {
       const flow = ln.level;
@@ -674,7 +698,7 @@ function hitTestEdit(px, py) {
     if (Math.abs(py - ln.y) <= L.pitch / 2 && (!lane || Math.abs(py - ln.y) < Math.abs(py - lane.y))) lane = ln;
   }
   if (!lane || px < -8 || px > L.W + 8) return null;
-  const cands = [{ kind: "final", bid: lane.b.id, step: L.T, x: L.xR, y: lane.y, src: lane.fin.src }];
+  const cands = [{ kind: "final", bid: lane.b.id, step: L.T, x: lane.fin.x, y: lane.y, src: lane.fin.src }];
   if (lane.hasStart) cands.push({ kind: "draft", bid: lane.b.id, step: lane.k.s, x: lane.xs, y: lane.y, src: lane.startSrc });
   if (lane.i === 0) cands.push({ kind: "noise", bid: L.root.id, step: 0, x: L.xP, y: lane.y, src: L.lanes[L.root.id].startSrc });
   let best = null;
@@ -764,6 +788,7 @@ function noteOf(tree, b, root) {
     const plan = body.toUpperCase();
     const key = Object.keys(EDIT_STEP).find((p) => plan.startsWith(p));
     if (key) head = EDIT_STEP[key];
+    if (human && b.instruction) head = b.instruction;
     // The review written after a round stands for it, unless it is busy comparing other rounds.
     const said = String(b.diagnosis || "");
     const own = (String(b.label || "").match(/\d+/) || [""])[0];
@@ -895,7 +920,10 @@ function renderChain() {
       }
     }
   }
-  for (const t of els.thumbs) t.classList.toggle("sel", t.dataset.kind === "final" && t.dataset.bid === state.selected);
+  for (const t of els.thumbs) {
+    const selectsBranch = t.dataset.kind === "final" || (L.edit && t.dataset.kind === "noise");
+    t.classList.toggle("sel", selectsBranch && t.dataset.bid === state.selected);
+  }
   for (const lb of els.labels) lb.classList.toggle("on", ch.chain.some((b) => b.id === lb.dataset.lb));
   for (const nt of els.notes) {
     nt.classList.toggle("on", ch.chain.some((b) => b.id === nt.dataset.bid));
@@ -1078,7 +1106,7 @@ function renderForkMark() {
   const mark = $("forkMark");
   const ft = state.forkTarget;
   const ln = ft && view.L ? view.L.lanes[ft.branchId] : null;
-  if (!state.live || !ln) {
+  if (!state.live || !ln || view.L.edit) {
     mark.hidden = true;
     return;
   }
@@ -1101,14 +1129,16 @@ function renderHero() {
   const tree = state.tree;
   const ti2i = isTi2i();
   const title = $("heroTitle");
-  const text = hasTree() && tree.prompt ? tree.prompt : "Code as Pixels";
+  const hasPrompt = hasTree() && Boolean(tree.prompt);
+  const text = hasPrompt ? tree.prompt : (IS_STUDIO_APP ? "" : "Code as Pixels");
   const bbName = hasTree() && tree.backbone ? ` · ${backboneLabel(tree.backbone)}` : "";
   $("heroEyebrow").textContent = (ti2i ? "Edit Instruction" : "Prompt") + bbName;
-  $("heroEyebrow").hidden = text === "Code as Pixels";
+  $("heroEyebrow").hidden = !hasPrompt;
+  title.hidden = IS_STUDIO_APP && !hasPrompt;
   if (title.textContent !== text) {
     title.textContent = text;
     title.dataset.len = text.length > 46 ? "l" : text.length > 26 ? "m" : "s";
-    if (!REDUCED && title.animate) {
+    if (!REDUCED && title.animate && text) {
       title.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 600, easing: "cubic-bezier(.28,.11,.32,1)" });
     }
   }
@@ -1152,21 +1182,24 @@ function renderHero() {
     const i = ["flux", "qwen", "longcat"].indexOf(String(c.backbone || "flux").toLowerCase());
     return i < 0 ? 9 : i;
   };
-  const shownCases = (state.bbFilter === "all"
+  const shownCases = state.live ? state.cases : (state.bbFilter === "all"
     ? taskCases
     : taskCases.filter((c) => String(c.backbone || "flux").toLowerCase() === state.bbFilter)
   ).slice().sort((a, b) => bbRank(a) - bbRank(b));
-  const tray = $("cases");
-  tray.hidden = shownCases.length < 2 && !multiBb;
+  const tray = state.live ? $("savedSessions") : $("cases");
+  if (state.live) $("cases").hidden = true;
+  $("sessionHistory").hidden = !state.live || !shownCases.length;
+  $("sessionHistorySummary").textContent = `Saved sessions (${shownCases.length})`;
+  tray.hidden = state.live ? !shownCases.length : shownCases.length < 2 && !multiBb;
   if (!tray.hidden) {
-    const sig = shownCases.map((c) => `${c.id}:${c.backbone || ""}`).join("|");
+    const sig = shownCases.map((c) => `${c.id}:${c.backbone || ""}:${c.thumb || ""}`).join("|");
     if (tray.dataset.sig !== sig) {
       tray.dataset.sig = sig;
       tray.innerHTML = shownCases
         .map((c, i) => {
-          const brk = i > 0 && bbRank(c) !== bbRank(shownCases[i - 1]) ? " brk" : "";
+          const brk = !state.live && i > 0 && bbRank(c) !== bbRank(shownCases[i - 1]) ? " brk" : "";
           const tag = backboneShort(c.backbone);
-          const badge = multiBb ? `<em class="bb-tag ${tag.cls}">${escapeHtml(tag.text)}</em>` : "";
+          const badge = state.live || multiBb ? `<em class="bb-tag ${tag.cls}">${escapeHtml(tag.text)}</em>` : "";
           return `<button class="case${brk}" type="button" data-case="${escapeHtml(c.id)}"><img src="${escapeHtml(mediaUrl(c.thumb || "", 128))}" alt="" decoding="async" draggable="false"><span>${escapeHtml(c.prompt || c.id)}</span>${badge}</button>`;
         })
         .join("");
@@ -1183,6 +1216,7 @@ function renderHero() {
     $("ti2iInstrInput").value = tree.prompt;
   }
   const canDemo = !IS_STATIC && !state.live && state.cases.length === 0;
+  $("newSessionBtn").hidden = !state.live;
   $("heroDemoBtn").hidden = !canDemo || hasTree();
   $("demoBtn").hidden = !canDemo || !hasTree();
   $("exportBtn").hidden = IS_STATIC || !hasTree();
@@ -1386,6 +1420,13 @@ function tzFetch(id) {
 }
 
 function syncTeaser() {
+  if (IS_STUDIO_APP) {
+    for (const id of ["teaser", "how", "mix", "caps", "bench"]) {
+      const el = $(id);
+      if (el) el.hidden = true;
+    }
+    return;
+  }
   if (hasTree() && state.activeCase) tz.trees[state.activeCase] = state.tree;
   const ex = {};
   let waiting = !state.cases.length;
@@ -2279,11 +2320,12 @@ const lb = { items: [], idx: 0 };
 
 // Every model the paper compares, as [row label, kind, shorter label for the teaser chart]. Kinds: ours; code (ours with part of the method switched off);
 // open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev);
-// closed (closed models and agent systems, as their own papers report them: listed apart and never ranked).
+// closed (closed models: listed apart, and ranked only in a table where they were scored by the same judges as the rest).
 const BENCH_MODELS = {
   qwen: ["Code as Pixels, Qwen-Image", "ours", "Ours, Qwen-Image"],
   flux: ["Code as Pixels, FLUX.1-dev", "ours", "Ours, FLUX.1-dev"],
-  code: ["Code edit only, no diffusion", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
+  lcat: ["Code as Pixels, LongCat-Image", "ours", "Ours, LongCat-Image"],
+  code: ["Code edit only (GPT\u20116.2\u00a0Sol)", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
   qwen0: ["Qwen-Image alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
   longcat0: ["LongCat-Image", "open"],
@@ -2298,8 +2340,7 @@ const BENCH_MODELS = {
   rfinv: ["RF-Inversion", "free"],
   gpt: ["GPT-Image-2", "closed"],
   nano: ["Nano-Banana-Pro", "closed"],
-  nanov1: ["Nano-Banana (same judges)", "closed"],
-  nemo: ["Nemotron VisualCreation, GPT-6", "closed"],
+  nanov1: ["Nano-Banana", "closed"],
   sd35: ["SD3.5-Medium alone", "open"],
   fresh: ["Code edit, fresh noise", "code"],
   sde: ["Code edit, fresh noise + SDE", "code"],
@@ -2311,13 +2352,13 @@ const BENCH_MODELS = {
 // The frozen model each of ours runs on: its gain over that model alone is printed under its score.
 const BENCH_BASE = { qwen: "qwen0", flux: "flux0" };
 // One table each. cols are [heading, decimals]; heads group the columns as [heading, span]; rows are [group label, models];
-// v holds one score per column, null where none is reported. mark is how many places are marked among the models that are
-// not closed: the best in bold, and with 2 the second underlined.
+// v holds one score per column, null where none is reported. mark is how many places are marked, the best in bold and with 2
+// the second underlined: among the models that are not closed, or with all set among every model in the table.
 const BENCH = {
   t2i: {
     fig: "benchT2i", mark: 2, gain: true,
     cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["BizGenEval", 1]],
-    rows: [["", ["qwen", "qwen0", "flux", "flux0", "longcat0"]], ["Closed models and agents, as reported", ["gpt", "nano", "nemo"]]],
+    rows: [["", ["qwen", "qwen0", "flux", "flux0", "longcat0"]], ["Closed models, as reported and not ranked", ["gpt", "nano"]]],
     v: {
       qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 34.9],
       qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 2.6],
@@ -2326,36 +2367,35 @@ const BENCH = {
       longcat0: [87, 29.92, 86.8, 81.34, 86.58, 51.35, 61.3, 0.7],
       gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2],
       nano: [78.06, 59, 87.16, null, 77.9, 58.3, 87.6, 76.7],
-      nemo: [92.86, 65.43, null, null, 92.53, 54.63, 91.5, 86],
     },
   },
-  // GEditBench v2 is a unified 13-model arena (12 open models + same-judge Nano-Banana), judged on 1,200 samples.
+  // All 14 models are scored by the same judges, Nano-Banana included, so all of them are ranked. GEditBench v2 is one
+  // 14-model arena on 1,200 samples.
   ti2i: {
-    fig: "benchTi2i", mark: 2,
-    heads: [["RISEBench++, %", 2], ["GEdit-Bench", 3], ["ImgEdit", 2], ["GEditBench v2", 2]],
-    cols: [["Accuracy", 2], ["Score", 2], ["Semantic", 3], ["Quality", 3], ["Overall", 3], ["Macro", 3], ["Micro", 3], ["Elo", 1], ["Wins, %", 1]],
+    fig: "benchTi2i", mark: 2, all: true,
+    heads: [["GEditBench v2", 2], ["RISEBench++, %", 2], ["ImgEdit-Bench", 2], ["GEdit-Bench v1", 3]],
+    cols: [["Elo", 1], ["Wins, %", 1], ["Accuracy", 2], ["Score", 2], ["Macro", 3], ["Micro", 3], ["Semantic", 3], ["Quality", 3], ["Overall", 3]],
     rows: [
-      ["", ["qwen", "flux", "code"]],
+      ["", ["qwen", "flux", "lcat", "code"]],
       ["Fine-tuned editors", ["qie", "longcat", "step1x", "kontext", "omnigen2"]],
       ["Training-free samplers on FLUX.1-dev", ["flowedit", "ode", "sdedit", "rfinv"]],
-      ["Closed models", ["gpt", "nano", "nanov1"]],
+      ["Closed model, same judges", ["nanov1"]],
     ],
     v: {
-      qwen: [36.7, 76.87, 7.22, 6.905, 6.885, 3.8, 3.822, 1087.6, 62.3],
-      flux: [34.7, 74.76, 6.861, 6.859, 6.611, 3.769, 3.78, 1084.2, 61.8],
-      code: [31.6, 70.58, 6.381, 6.677, 6.056, 3.243, 3.217, 1057.0, 58.0],
-      qie: [11.7, 48.98, 7.308, 7.142, 7.1, 3.883, 3.885, 1069.2, 59.7],
-      longcat: [9.3, 48.08, 7.299, 7.079, 7.091, 3.98, 4.042, 1073.1, 60.3],
-      step1x: [7.5, 45.52, 6.839, 6.983, 6.706, 3.647, 3.658, 1018.0, 52.3],
-      kontext: [10.1, 46.25, 5.848, 6.9, 5.75, 3.719, 3.715, 1046.8, 56.5],
-      omnigen2: [4.4, 36.07, 5.826, 6.831, 5.804, 3.401, 3.329, 985.4, 47.6],
-      flowedit: [10.3, 49.55, 5.021, 7.215, 5.304, 3.384, 3.41, 923.0, 38.7],
-      ode: [8.8, 47.23, 4.919, 7.372, 5.64, 3.433, 3.429, 794.4, 22.6],
-      sdedit: [8.1, 42.8, 2.608, 7.303, 3.105, 2.938, 2.864, 909.7, 36.9],
-      rfinv: [7.3, 45.83, 4.583, 7.345, 5.1, 3.271, 3.234, 853.5, 29.5],
-      gpt: [47.8, null, 9.31, 8.296, 8.657, 4.665, null, null, null],
-      nano: [54.6, null, 8.927, 8.129, 8.253, 4.455, null, null, null],
-      nanov1: [23.5, 64.58, 6.617, 6.859, 6.447, 3.979, 4.006, 1098.1, 63.7],
+      qwen: [1079.7, 61.1, 36.7, 76.87, 3.8, 3.822, 7.22, 6.905, 6.885],
+      flux: [1076.7, 60.7, 34.7, 74.76, 3.769, 3.78, 6.861, 6.859, 6.611],
+      lcat: [1095.0, 63.2, 36.6, 75.78, 3.942, 4.015, 7.098, 6.991, 6.892],
+      code: [1049.1, 56.8, 31.6, 70.58, 3.243, 3.217, 6.381, 6.677, 6.056],
+      qie: [1061.7, 58.6, 11.7, 48.98, 3.883, 3.885, 7.308, 7.142, 7.1],
+      longcat: [1065.5, 59.1, 9.3, 48.08, 3.98, 4.042, 7.299, 7.079, 7.091],
+      step1x: [1009.5, 51.1, 7.5, 45.52, 3.647, 3.658, 6.839, 6.983, 6.706],
+      kontext: [1039.3, 55.4, 10.1, 46.25, 3.719, 3.715, 5.848, 6.9, 5.75],
+      omnigen2: [978.2, 46.6, 4.4, 36.07, 3.401, 3.329, 5.826, 6.831, 5.804],
+      flowedit: [915.8, 37.8, 10.3, 49.55, 3.384, 3.41, 5.021, 7.215, 5.304],
+      ode: [788.9, 22.2, 8.8, 47.23, 3.433, 3.429, 4.919, 7.372, 5.64],
+      sdedit: [903.3, 36.1, 8.1, 42.8, 2.938, 2.864, 2.608, 7.303, 3.105],
+      rfinv: [847.2, 28.9, 7.3, 45.83, 3.271, 3.234, 4.583, 7.345, 5.1],
+      nanov1: [1090.1, 62.6, 23.5, 64.58, 3.979, 4.006, 6.617, 6.859, 6.447],
     },
   },
   // Ablations keep the paper's row order: each row is one variant of the same run.
@@ -2390,7 +2430,7 @@ function benchTable(key) {
   const t = BENCH[key];
   const ids = t.rows.flatMap((g) => g[1]);
   const marks = t.cols.map((_, c) => {
-    const vals = new Set(ids.filter((id) => BENCH_MODELS[id][1] !== "closed").map((id) => t.v[id][c]).filter((v) => v !== null));
+    const vals = new Set(ids.filter((id) => t.all || BENCH_MODELS[id][1] !== "closed").map((id) => t.v[id][c]).filter((v) => v !== null));
     return vals.size > 1 ? [...vals].sort((a, b) => b - a).slice(0, t.mark) : [];
   });
   // The first column of each benchmark, so the groups stand apart.
@@ -2409,7 +2449,7 @@ function benchTable(key) {
     const cells = t.cols.map(([, d], c) => {
       const v = t.v[id][c];
       if (v === null) return `<td${cls(c)}><span class="bt-na" aria-label="Not reported">–</span></td>`;
-      const place = kind === "closed" ? -1 : marks[c].indexOf(v);
+      const place = kind === "closed" && !t.all ? -1 : marks[c].indexOf(v);
       const num = benchNum(v, d);
       const gain = base && t.v[base][c] !== null ? `<small>${v >= t.v[base][c] ? "+" : ""}${benchNum(v - t.v[base][c], d)}</small>` : "";
       return `<td${cls(c)}>${place === 0 ? `<b>${num}</b>` : place === 1 ? `<u>${num}</u>` : num}${gain}</td>`;
@@ -2424,7 +2464,7 @@ function benchTable(key) {
 // The teaser's two charts, drawn from the tables: a frozen model alone and with the code, on the benchmarks where the code
 // adds the most to FLUX.1-dev, and the leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
 // The rows stay put when the backbone is switched, so only the bars move.
-const TOP = { models: [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]], benchmarks: 5, editors: 6, zero: 1000 };
+const TOP = { models: [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]], benchmarks: 5, editors: 7, zero: 1000 };
 
 function benchTopModel(ours) {
   const t = BENCH.t2i;
@@ -2476,7 +2516,7 @@ function benchTop() {
     + `<div class="tc tc-g"><h2>Text to image${seg}</h2><p><span class="k-rest"><i></i><span></span></span><span class="k-ours"><i></i>with Code as Pixels</span></p>${pairs}</div>`
     + `<div class="tc tc-e" style="--z:${x(TOP.zero)}%"><h2>Image editing</h2><p>GEditBench v2 arena Elo, from the average of ${TOP.zero}</p>${elo}</div></div>`;
 
-  const WIN = e.cols.length - 1;
+  const WIN = e.cols.findIndex(([name]) => name === "Wins, %");
   for (const el of box.querySelectorAll('[data-tip^="elo:"]')) {
     const id = el.dataset.tip.split(":")[1];
     bench.tips.set(el, [[benchNum(e.v[id][ELO], 1), BENCH_MODELS[id][0]], [`${benchNum(e.v[id][WIN], 1)}%`, "of its matches won"]]);
@@ -2568,6 +2608,7 @@ function renderControls() {
   const treeTi2i = Boolean(tree && tree.task === "ti2i");
   const showDock = state.live && hasTree();
   $("dock").hidden = !showDock;
+  $("newSessionBtn").disabled = state.busy;
   $("stageBar").hidden = !state.busy;
   if ($("ti2iStartBtn")) $("ti2iStartBtn").disabled = state.busy || !state.ti2iUploadB64;
   if ($("ti2iRunBtn")) $("ti2iRunBtn").disabled = state.busy || !state.ti2iUploadB64;
@@ -2579,7 +2620,7 @@ function renderControls() {
   if ($("advT2i")) $("advT2i").hidden = treeTi2i;
   if ($("advTi2i")) $("advTi2i").hidden = !treeTi2i;
   if (treeTi2i) {
-    const parentId = (ft && ft.branchId) || state.selected || (tree && tree.root_branch);
+    const parentId = state.selected || tree.root_branch;
     const pBranch = parentId && tree && tree.branches ? tree.branches[parentId] : null;
     const pLabel = pBranch ? (pBranch.label || parentId) : "branch";
     const canSteer = Boolean(pBranch);
@@ -2602,11 +2643,15 @@ function showError(msg) {
   el.textContent = msg || "";
 }
 
-function setProgress(active, step = 0, total = 0) {
+function setProgress(active, step = 0, total = 0, message = "") {
   const bar = $("stageBar");
+  const status = $("stageStatus");
   bar.hidden = !active;
   bar.classList.toggle("wait", !(total > 0));
   bar.style.setProperty("--f", total > 0 ? Math.min(1, step / total) : 0);
+  status.hidden = !active;
+  const label = active ? (message || status.textContent || "Working…") : "";
+  if (status.textContent !== label) status.textContent = label;
   if (active) $("viewer").hidden = false;
 }
 
@@ -2653,15 +2698,40 @@ async function switchCase(caseId) {
   }
 }
 
+function clearSessionInputs() {
+  $("promptInput").value = "";
+  $("ti2iInstrInput").value = "";
+  $("humanInstrInput").value = "";
+  $("ti2iFileInput").value = "";
+  $("ti2iThumb").removeAttribute("src");
+  $("ti2iThumb").hidden = true;
+  $("ti2iUploadTxt").textContent = "Upload image";
+  state.ti2iUploadB64 = "";
+  state.ti2iUploadName = "";
+}
+
+async function newSession(task) {
+  if (!state.live || state.busy) return;
+  try {
+    const payload = await apiPost("/api/new-session", { task });
+    clearSessionInputs();
+    applyPayload(payload);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
 /* ---------- State in, screen out ---------- */
 
 function applyPayload(payload) {
+  const oldCase = state.activeCase;
   state.live = Boolean(payload.live);
   state.busy = Boolean(payload.busy);
   state.config = payload.config || {};
   if (Array.isArray(payload.cases)) state.cases = payload.cases;
   if (payload.active_case !== undefined) state.activeCase = payload.active_case;
   state.tree = payload.tree;
+  if (state.live && state.activeCase !== oldCase) clearSessionInputs();
   if (state.tree && state.tree.task) state.task = state.tree.task;
   if (state.activeCase) state.lastCaseByTask[state.task] = state.activeCase;
 
@@ -2671,12 +2741,18 @@ function applyPayload(payload) {
   const key = ok ? [state.activeCase, tree.prompt, tree.seed, tree.root_branch, root && root.created_at].join("|") : "";
   const fresh = key !== view.key;
   view.key = key;
-  if (fresh) fitStage();
+  if (fresh) {
+    fitStage();
+    if (state.live) $("seedInput").value = tree.seed ?? state.config.seed ?? 42;
+  }
 
   let grown = false;
   if (!ok) {
     state.selected = null;
+    state.forkTarget = null;
+    state.draft = null;
   } else {
+    const previousSelected = state.selected;
     if (fresh) {
       state.forkTarget = null;
       state.draft = null;
@@ -2687,7 +2763,24 @@ function applyPayload(payload) {
     } else if (fresh || !tree.branches[state.selected]) {
       state.selected = tree.branches[tree.selected_branch] ? tree.selected_branch : tree.root_branch;
     }
+    if (tree.task === "ti2i" && state.selected !== previousSelected) {
+      state.forkTarget = null;
+      state.draft = null;
+    }
     if (state.forkTarget && !tree.branches[state.forkTarget.branchId]) state.forkTarget = null;
+    if (state.live && !state.forkTarget && state.selected && tree.branches[state.selected]) {
+      const selB = tree.branches[state.selected];
+      if (tree.task === "ti2i") {
+        state.forkTarget = { branchId: state.selected, step: 0, src: mediaUrl(selB.final_image || "", FULL_W) };
+      } else {
+        const T = Number(tree.steps || 50);
+        const cached = (selB.frames || []).filter((f) => f.has_latent && Number(f.step) > 0 && Number(f.step) < T);
+        if (cached.length) {
+          const mid = cached.reduce((best, f) => (Math.abs(Number(f.step) - 25) < Math.abs(Number(best.step) - 25) ? f : best), cached[0]);
+          state.forkTarget = { branchId: state.selected, step: Number(mid.step), src: mediaUrl(mid.preview || mid.full_preview || selB.final_image || "", FULL_W) };
+        }
+      }
+    }
   }
   view.pendingSelect = null;
 
@@ -2699,6 +2792,8 @@ function applyPayload(payload) {
   setPlayIcon();
 
   renderHero();
+  const progress = payload.status || {};
+  setProgress(state.busy, progress.step || 0, progress.total || 0, progress.message || "");
   $("viewer").hidden = !ok && !state.busy;
   if (fresh) {
     stage.src = "";
@@ -2729,7 +2824,7 @@ function connectEvents() {
     }
     if (msg.event === "job_start" || msg.event === "status" || msg.event === "progress") {
       state.busy = true;
-      setProgress(true, msg.step || 0, msg.total || 0);
+      setProgress(true, msg.step || 0, msg.total || 0, msg.message || "");
       renderControls();
     } else if (msg.event === "branch_done") {
       if (msg.branch) view.pendingSelect = msg.branch.id;
@@ -2782,7 +2877,6 @@ function bindUI() {
         : { kind: tn.dataset.kind, bid: ln.b.id, step: ln.root ? 0 : Number(ln.b.edit_step), src: ln.startSrc };
     }
     if (!hit) return;
-    if (view.L.edit && hit.kind === "noise") return present(hit);
     const same = hit.bid === state.selected;
     if (!same) selectBranch(hit.bid);
     if (state.live && hit.kind === "frame" && hit.latent) setForkTarget(hit);
@@ -2831,6 +2925,11 @@ function bindUI() {
     const btn = e.target.closest("[data-case]");
     if (btn) switchCase(btn.dataset.case);
   });
+  $("savedSessions").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-case]");
+    if (btn) switchCase(btn.dataset.case);
+  });
+  $("newSessionBtn").addEventListener("click", () => newSession(state.task));
   const openCase = (e) => {
     const btn = e.target.closest("[data-case]");
     if (!btn || state.busy) return;
@@ -2855,6 +2954,10 @@ function bindUI() {
       if (!btn || state.busy) return;
       const nextTask = btn.dataset.task;
       if (nextTask === state.task) return;
+      if (state.live) {
+        newSession(nextTask);
+        return;
+      }
       state.task = nextTask;
       state.bbFilter = "all";
       const list = state.cases.filter((c) => (c.task || "t2i") === nextTask);
@@ -2884,6 +2987,7 @@ function bindUI() {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
+        if ($("ti2iFileInput").files[0] !== file) return;
         state.ti2iUploadB64 = String(reader.result || "");
         state.ti2iUploadName = file.name;
         if ($("ti2iThumb")) {
@@ -2994,7 +3098,7 @@ function bindUI() {
   $("previewDraftBtn").addEventListener("click", async () => {
     const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
     if (treeTi2i) {
-      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      const parentBranch = state.selected || state.tree.root_branch;
       if (!parentBranch) return;
       try {
         setProgress(true);
@@ -3003,6 +3107,7 @@ function bindUI() {
           instruction: $("humanInstrInput").value.trim(),
           profile: state.tree.profile || "v2",
         });
+        if ((state.selected || state.tree.root_branch) !== parentBranch) return;
         state.draft = res.draft;
         const pBr = state.tree.branches[parentBranch];
         state.forkTarget = { branchId: parentBranch, step: res.draft.edit_step, src: pBr ? mediaUrl(pBr.final_image, FULL_W) : "" };
@@ -3054,14 +3159,15 @@ function bindUI() {
     e.preventDefault();
     const treeTi2i = Boolean(state.tree && state.tree.task === "ti2i");
     if (treeTi2i) {
-      const parentBranch = (state.forkTarget && state.forkTarget.branchId) || state.selected || state.tree.root_branch;
+      const parentBranch = state.selected || state.tree.root_branch;
       if (!parentBranch) return;
+      const draft = state.draft?.parent_branch === parentBranch ? state.draft : null;
       try {
         await apiPost("/api/ti2i-human-fork", {
           parent_branch: parentBranch,
           instruction: $("humanInstrInput").value.trim(),
-          draft_id: state.draft ? state.draft.id : null,
-          code: state.draft ? $("draftCodeEditor").value : null,
+          draft_id: draft ? draft.id : null,
+          code: draft ? $("draftCodeEditor").value : null,
           mode: $("advTi2iMode") ? ($("advTi2iMode").value || null) : null,
           region_mode: $("advTi2iRegion") ? ($("advTi2iRegion").value || null) : null,
           start_step: numOrNull("advTi2iStart"),
@@ -3122,8 +3228,16 @@ function loadGithubStars() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  document.body.classList.toggle("studio-app", IS_STUDIO_APP);
+  if (IS_STUDIO_APP) {
+    document.title = "Code as Pixels";
+    for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench"]) {
+      const el = $(id);
+      if (el) el.hidden = true;
+    }
+  }
   bindUI();
-  loadGithubStars();
+  if (!IS_STUDIO_APP) loadGithubStars();
   if (window.__CAP_STATIC_GALLERY__) {
     state.staticGallery = window.__CAP_STATIC_GALLERY__;
     const ids = Object.keys(state.staticGallery);

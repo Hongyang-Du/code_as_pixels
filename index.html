@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Code as Pixels: Language Model Programs for Better Image Diffusion</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=8c16f1cdc6">
+<link rel="stylesheet" href="styles.css?v=767339dcd8">
 </head>
 <body>
 
@@ -22,11 +22,12 @@
     Code
     <span class="gh-stars" id="ghStars" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .9 10.2 5.4l5 .7-3.6 3.5.9 5L8 12.2 3.5 14.6l.9-5L.8 6.1l5-.7z"/></svg><b id="ghStarVal"></b></span>
   </a>
-  <span class="pill soon" aria-disabled="true" title="Paper coming soon">
+  <span class="pill soon" id="paperBadge" aria-disabled="true" title="Paper coming soon">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 2.6 12.8 13.4M12.8 2.6 3.2 13.4" stroke="#b31b1b" stroke-width="1.9" stroke-linecap="round"/><path d="M5.4 2.6 10.6 13.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".35"/></svg>
     Paper <em>(Coming soon)</em>
   </span>
   <button id="demoBtn" class="pill out" type="button" hidden>Demo</button>
+  <button id="newSessionBtn" class="pill out" type="button" hidden>New session</button>
   <a id="exportBtn" class="pill out" href="/api/export-html" download="code_as_pixels_tree.html" hidden>Export</a>
 </nav>
 
@@ -106,7 +107,7 @@
 
   <section class="bench wrap" id="bench" hidden>
     <h2 class="hl-head">Benchmarks</h2>
-    <p class="lede">Bold, the best open model. Underlined, the second.</p>
+    <p class="lede">Bold, the best. Underlined, the second.</p>
     <div class="bench-block">
       <h3 class="bench-h">Text to image</h3>
       <div class="bt-scroll" id="benchT2i"></div>
@@ -144,13 +145,17 @@
       </div>
     </div>
     <div class="bb-filter" id="liveBbWrap" hidden>
-      <div class="fseg bb-seg" id="liveBbSeg" role="group" aria-label="Live Backbone">
+      <div class="fseg bb-seg" id="liveBbSeg" role="group" aria-label="Backbone for new runs">
         <button type="button" data-live-bb="flux" aria-pressed="true">FLUX.1-dev</button>
         <button type="button" data-live-bb="qwen" aria-pressed="false">Qwen-Image</button>
         <button type="button" data-live-bb="longcat" aria-pressed="false">LongCat-Image</button>
       </div>
     </div>
     <div class="cases" id="cases" hidden></div>
+    <details class="session-history" id="sessionHistory" hidden>
+      <summary id="sessionHistorySummary">Saved sessions</summary>
+      <div class="cases" id="savedSessions"></div>
+    </details>
 
     <p class="eyebrow" id="heroEyebrow" hidden>Prompt</p>
     <h1 class="hx" id="heroTitle">Code as Pixels</h1>
@@ -181,6 +186,7 @@
       <img id="stageA" alt="">
       <img id="stageB" alt="">
       <canvas id="stageVeil" aria-hidden="true"></canvas>
+      <div class="stage-status" id="stageStatus" role="status" hidden></div>
       <div class="stage-bar" id="stageBar" hidden><i id="progressFill"></i></div>
     </div>
 
@@ -263,9 +269,9 @@
     <div class="vw-seg">
       <div class="fseg bb-seg" id="viewSeg" role="group" aria-label="View">
         <button type="button" data-view="final" aria-pressed="true">Result</button>
-        <button type="button" data-view="draft" aria-pressed="false">Edit</button>
+        <button type="button" data-view="draft" aria-pressed="false">Draft</button>
         <button type="button" data-view="mask" aria-pressed="false">Mask</button>
-        <button type="button" data-view="heat" aria-pressed="false">Change</button>
+        <button type="button" data-view="heat" aria-pressed="false">Change map</button>
       </div>
     </div>
 
@@ -292,6 +298,6 @@
 </dialog>
 
 <script>window.__CAP_STATIC_SITE__ = "./data";</script>
-<script src="app.js?v=907f61a6ae" defer></script>
+<script src="app.js?v=0809e6b1fd" defer></script>
 </body>
 </html>
