@@ -2378,7 +2378,7 @@ const BENCH = {
     heads: [["GEditBench v2", 2], ["RISEBench++, %", 2], ["ImgEdit-Bench", 2], ["GEdit-Bench v1", 3]],
     cols: [["Elo", 1], ["Wins, %", 1], ["Accuracy", 2], ["Score", 2], ["Macro", 3], ["Micro", 3], ["Semantic", 3], ["Quality", 3], ["Overall", 3]],
     rows: [
-      ["", ["qwen", "flux", "lcat", "code"]],
+      ["", ["lcat", "qwen", "flux", "code"]],
       ["Fine-tuned editors", ["qie", "longcat", "step1x", "kontext", "omnigen2"]],
       ["Training-free samplers on FLUX.1-dev", ["flowedit", "ode", "sdedit", "rfinv"]],
       ["Closed model, same judges", ["nanov1"]],
