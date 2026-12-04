@@ -110,6 +110,60 @@
       "thumb": "./data/cases/case12_qwen_teapots_pears/thumb.webp"
     },
     {
+      "id": "case13_longcat_penguins_suitcases",
+      "task": "t2i",
+      "category": "",
+      "prompt": "three glass candles, and three green penguins to the right of three pink suitcases",
+      "backbone": "longcat",
+      "n_branches": 3,
+      "thumb": "./data/cases/case13_longcat_penguins_suitcases/thumb.webp"
+    },
+    {
+      "id": "case14_longcat_empty_orange_glass",
+      "task": "t2i",
+      "category": "",
+      "prompt": "There is a glass without orange juice next to a glass filled with orange juice.",
+      "backbone": "longcat",
+      "n_branches": 2,
+      "thumb": "./data/cases/case14_longcat_empty_orange_glass/thumb.webp"
+    },
+    {
+      "id": "case15_longcat_skis_airplane",
+      "task": "t2i",
+      "category": "",
+      "prompt": "a photo of a green skis and a brown airplane",
+      "backbone": "longcat",
+      "n_branches": 2,
+      "thumb": "./data/cases/case15_longcat_skis_airplane/thumb.webp"
+    },
+    {
+      "id": "case16_longcat_utube_water",
+      "task": "t2i",
+      "category": "",
+      "prompt": "A U-shaped tube with water poured into one side and left to settle",
+      "backbone": "longcat",
+      "n_branches": 2,
+      "thumb": "./data/cases/case16_longcat_utube_water/thumb.webp"
+    },
+    {
+      "id": "case17_longcat_tadpole_frog",
+      "task": "t2i",
+      "category": "",
+      "prompt": "Image of a tadpole after growing up",
+      "backbone": "longcat",
+      "n_branches": 2,
+      "thumb": "./data/cases/case17_longcat_tadpole_frog/thumb.webp"
+    },
+    {
+      "id": "case18_longcat_concert_bass_speaker",
+      "task": "t2i",
+      "category": "",
+      "prompt": "At a music concert, the stage banner says 'Live', a speaker has 'Bass', and a guitar pick reads 'Play'.",
+      "backbone": "longcat",
+      "n_branches": 2,
+      "thumb": "./data/cases/case18_longcat_concert_bass_speaker/thumb.webp"
+    },
+    {
       "id": "ti2i_01_dog_to_robot",
       "task": "ti2i",
       "category": "subject-replace",
