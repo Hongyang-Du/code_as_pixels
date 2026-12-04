@@ -5,7 +5,7 @@ const state = {
   busy: false,
   config: {},
   task: "t2i", // t2i | ti2i
-  bbFilter: "all", // all | flux | qwen
+  bbFilter: "all", // all | flux | qwen | longcat
   lastCaseByTask: {},
   cases: [],
   activeCase: null,
@@ -2328,7 +2328,7 @@ const BENCH_MODELS = {
   code: ["Code edit only (GPT\u20116.2\u00a0Sol)", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
   qwen0: ["Qwen-Image alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
-  longcat0: ["LongCat-Image", "open"],
+  longcat0: ["LongCat-Image alone", "open"],
   qie: ["Qwen-Image-Edit", "tuned"],
   longcat: ["LongCat-Image-Edit", "tuned"],
   step1x: ["Step1X-Edit v1.1", "tuned"],
@@ -2350,23 +2350,25 @@ const BENCH_MODELS = {
   full: ["Code as Pixels, three rounds", "ours"],
 };
 // The frozen model each of ours runs on: its gain over that model alone is printed under its score.
-const BENCH_BASE = { qwen: "qwen0", flux: "flux0" };
-// One table each. cols are [heading, decimals]; heads group the columns as [heading, span]; rows are [group label, models];
+const BENCH_BASE = { qwen: "qwen0", flux: "flux0", lcat: "longcat0" };
+// One table each. cols are [heading, decimals, summary?]; heads group the columns as [heading, span]; rows are [group label, models];
 // v holds one score per column, null where none is reported. mark is how many places are marked, the best in bold and with 2
 // the second underlined: among the models that are not closed, or with all set among every model in the table.
 const BENCH = {
   t2i: {
     fig: "benchT2i", mark: 2, gain: true,
-    cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["BizGenEval", 1]],
-    rows: [["", ["qwen", "qwen0", "flux", "flux0", "longcat0"]], ["Closed models, as reported and not ranked", ["gpt", "nano"]]],
+    cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["BizGenEval", 1], ["Average", 2, true]],
+    rows: [["", ["qwen", "qwen0", "flux", "flux0", "lcat", "longcat0"]], ["Closed models, as reported and not ranked", ["gpt", "nano", "nanov1"]]],
     v: {
-      qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 34.9],
-      qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 2.6],
-      flux: [80.87, 68.05, 84.56, 82.3, 78.82, 54.91, 74.5, 43.7],
-      flux0: [67.79, 22.72, 83.81, 74.34, 50.9, 44.68, 44.9, 0.2],
-      longcat0: [87, 29.92, 86.8, 81.34, 86.58, 51.35, 61.3, 0.7],
-      gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2],
-      nano: [78.06, 59, 87.16, 87.08, 77.9, 58.3, 87.6, 76.7],
+      qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 34.9, 74.26],
+      qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 2.6, 61.49],
+      flux: [80.87, 68.05, 84.56, 82.3, 78.82, 54.91, 74.5, 43.7, 70.96],
+      flux0: [67.79, 22.72, 83.81, 74.34, 50.9, 44.68, 44.9, 0.2, 48.67],
+      lcat: [84.01, 72.35, 86.79, 85.04, 88.09, 55.58, 76.3, 43.0, 73.9],
+      longcat0: [75.74, 31.4, 86.82, 81.11, 85.87, 51.33, 60.0, 1.2, 59.18],
+      gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2, 81.53],
+      nano: [78.06, 59, 87.16, 87.08, 77.9, 58.3, 87.6, 76.7, 76.48],
+      nanov1: [75.4, 44.6, null, null, 73.64, 55.0, null, null, null],
     },
   },
   // All 14 models are scored by the same judges, Nano-Banana included, so all of them are ranked. GEditBench v2 is one
@@ -2440,6 +2442,7 @@ function benchTable(key) {
     starts.add(at);
     at += span;
   }
+  for (let c = 0; c < t.cols.length; c++) if (t.cols[c][2]) starts.add(c);
   const cls = (c) => (starts.has(c) ? ' class="g"' : "");
   const top = t.heads ? `<tr class="bt-top"><td></td>${t.heads.map(([name, span]) => `<th class="g" colspan="${span}" scope="colgroup"><span>${name}</span></th>`).join("")}</tr>` : "";
   const head = `${top}<tr><td></td>${t.cols.map(([name], c) => `<th scope="col"${cls(c)}>${name}</th>`).join("")}</tr>`;
@@ -2464,7 +2467,7 @@ function benchTable(key) {
 // The teaser's two charts, drawn from the tables: a frozen model alone and with the code, on the benchmarks where the code
 // adds the most to FLUX.1-dev, and the leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
 // The rows stay put when the backbone is switched, so only the bars move.
-const TOP = { models: [["flux", "FLUX.1-dev"], ["qwen", "Qwen-Image"]], benchmarks: 5, editors: 7, zero: 1000 };
+const TOP = { models: [["flux", "FLUX", "FLUX.1-dev"], ["qwen", "Qwen", "Qwen-Image"], ["lcat", "LongCat", "LongCat-Image"]], benchmarks: 5, editors: 7, zero: 1000 };
 
 function benchTopModel(ours) {
   const t = BENCH.t2i;
@@ -2491,9 +2494,9 @@ function benchTop() {
   const t = BENCH.t2i;
   const first = TOP.models[0][0];
   const gain = (c) => t.v[first][c] - t.v[BENCH_BASE[first]][c];
-  const order = t.cols.map((_, c) => c).sort((a, b) => gain(b) - gain(a)).slice(0, TOP.benchmarks);
+  const order = t.cols.map((col, c) => (col[2] ? -1 : c)).filter((c) => c >= 0).sort((a, b) => gain(b) - gain(a)).slice(0, TOP.benchmarks);
   const pairs = order.map((c) => `<div class="tc-row" tabindex="0" data-tip="t2i:${c}"><span class="tc-name">${t.cols[c][0]}</span><span class="tc-pair"><i class="k-rest"></i><i class="k-ours"></i></span><span class="tc-val"><span></span><em>→</em><b></b></span></div>`).join("");
-  const seg = `<span class="fseg tc-seg" role="group" aria-label="Frozen model">${TOP.models.map(([id, name]) => `<button type="button" data-top="${id}">${name}</button>`).join("")}</span>`;
+  const seg = `<span class="fseg tc-seg" role="group" aria-label="Frozen model">${TOP.models.map(([id, name, full]) => `<button type="button" data-top="${id}" title="${escapeHtml(full || name)}">${name}</button>`).join("")}</span>`;
 
   const e = BENCH.ti2i;
   const ELO = e.cols.findIndex(([name]) => name === "Elo");
@@ -2538,9 +2541,9 @@ const RADAR_HUE = { a: "#0071e3", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "
 const RADAR = {
   t2i: {
     fig: "radarT2i", ticks: [20, 40, 60, 80],
-    axes: BENCH.t2i.cols.map(([name], c) => [c, name, "", 0, 100]),
+    axes: BENCH.t2i.cols.map(([name, , summary], c) => (summary ? null : [c, name, "", 0, 100])).filter(Boolean),
     groups: true,
-    series: [["qwen", "a", true], ["qwen0", "a", true], ["flux", "b", true], ["flux0", "b", true], ["longcat0", "n", true], ["gpt", "c", false], ["nano", "d", false]],
+    series: [["qwen", "a", true], ["qwen0", "a", true], ["flux", "e", true], ["flux0", "e", true], ["lcat", "b", true], ["longcat0", "b", true], ["gpt", "c", false], ["nano", "d", false]],
   },
   ti2i: {
     fig: "radarTi2i",
@@ -2657,7 +2660,7 @@ function radarKeys(key) {
   const cfg = RADAR[key];
   const chip = ([id, hue]) => `<button type="button" class="rd-key" data-rd="${key}:${id}" aria-pressed="${!radar.off[key].has(id)}" style="--c:${RADAR_HUE[hue]}">`
     + `<svg viewBox="0 0 24 10" aria-hidden="true"><path class="${radarKind(id)}" d="M2 5H22"/></svg>${escapeHtml(radarName(id))}</button>`;
-  const row = ([label, ids]) => `<div class="rd-row">${label ? `<span>${escapeHtml(label)}</span>` : ""}${ids.map((id) => chip(cfg.series.find((x) => x[0] === id))).join("")}</div>`;
+  const row = ([label, ids]) => `<div class="rd-row">${label ? `<span>${escapeHtml(label)}</span>` : ""}${ids.map((id) => cfg.series.find((x) => x[0] === id)).filter(Boolean).map(chip).join("")}</div>`;
   $(`${cfg.fig}Keys`).innerHTML = cfg.groups ? BENCH[key].rows.map(row).join("") : cfg.series.map(chip).join("");
 }
 
