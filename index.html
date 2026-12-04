@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Code as Pixels: Language Model Programs for Better Image Diffusion</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=d6a3c99784">
+<link rel="stylesheet" href="styles.css?v=292207c0a3">
 </head>
 <body>
 
@@ -111,7 +111,18 @@
 
   <section class="bench wrap" id="bench" hidden>
     <h2 class="hl-head">Benchmarks</h2>
-    <p class="lede">Bold, the best. Underlined, the second.</p>
+    <div class="rd-grid" id="rdGrid">
+      <figure class="rd">
+        <figcaption><h3>Text to image</h3></figcaption>
+        <div class="rd-plot" id="radarT2i"></div>
+        <div class="rd-keys" id="radarT2iKeys" role="group" aria-label="Models drawn"></div>
+      </figure>
+      <figure class="rd">
+        <figcaption><h3>Image editing</h3></figcaption>
+        <div class="rd-plot" id="radarTi2i"></div>
+        <div class="rd-keys" id="radarTi2iKeys" role="group" aria-label="Models drawn"></div>
+      </figure>
+    </div>
     <div class="bench-block">
       <h3 class="bench-h">Text to image</h3>
       <div class="bt-scroll" id="benchT2i"></div>
@@ -303,6 +314,6 @@
 </dialog>
 
 <script>window.__CAP_STATIC_SITE__ = "./data";</script>
-<script src="app.js?v=6e341896e2" defer></script>
+<script src="app.js?v=76e5c95932" defer></script>
 </body>
 </html>
