@@ -110,7 +110,7 @@ img{display:block;max-width:100%}
   .tz-main{grid-template-columns:minmax(0,1fr) 440px;grid-template-rows:auto auto auto;gap:0 44px}
   .tz-res{display:contents}
   .tz-cr{grid-column:2;grid-row:2}
-  .tz-res-desc{grid-column:2;grid-row:3;margin-top:12px}
+  .tz-main .tz-res-desc{grid-column:2;grid-row:3;margin-top:12px}
   .tz-main .tz-fig{grid-row:1/span 3;grid-template-rows:subgrid;max-width:none;gap:0 32px}
   .tz-main .tz-cap{margin-top:14px}
   .tz-main .tz-desc{margin-top:12px}
