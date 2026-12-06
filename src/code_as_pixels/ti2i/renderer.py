@@ -54,10 +54,11 @@ def resolve_region_state(
     H: int,
     W: int,
     device,
+    spatial_ratio: int = 8,
 ) -> dict:
     """Resolve pixel soft mask, latent mask, spatial face-lambda map, and background plate."""
     rmode = cfg.get("region_mode", "draft_mask")
-    lat_hw = (H // 8, W // 8)
+    lat_hw = (H // spatial_ratio, W // spatial_ratio)
     mask_box = cfg.get("mask_box") or []
     preserve_box = cfg.get("preserve_box") or []
 
@@ -209,7 +210,7 @@ def render_unified_4knob(
     zsrc: torch.Tensor,
     zdraft: torch.Tensor,
     m: torch.Tensor,
-    cond_src: dict,
+    cond_src: dict | None,
     cond_tar: dict,
     sig: list[float],
     seed: int,
@@ -237,7 +238,7 @@ def render_unified_4knob(
     start = min(max(0, int(cfg["start_step"])), T - 1)
     tar_cfg = float(cfg["tar_cfg"])
     beta = float(cfg["beta"])
-    inj = min(start + max(4, T // 7), T - 4)
+    inj = -1 if T <= 8 else min(start + max(4, T // 7), T - 4)
     nfe = 0
 
     if mode == "flowedit_fresh":
@@ -266,7 +267,7 @@ def render_unified_4knob(
     eps = bb.init_noise(seed)
     lam = float(cfg["lam"])
     beta_init = min(1.0, beta)
-    mid_boost = max(0.0, beta - 0.5) * 0.5 if (not is_local or lam >= 0.35) else 0.0
+    mid_boost = 0.0 if inj < 0 else (max(0.0, beta - 0.5) * 0.5 if (not is_local or lam >= 0.35) else 0.0)
     z_init = (
         m * ((1.0 - beta_init) * zsrc + beta_init * zdraft) + (1.0 - m) * z_out
         if is_local
@@ -281,12 +282,12 @@ def render_unified_4knob(
     else:
         base_lam = lam
     lam_map = m * base_lam + (1.0 - m) * 1.0 if is_local else base_lam
-    need_src_vel = (lam > 0.0) or (face_lam_lat is not None)
+    need_src_vel = (cond_src is not None) and ((lam > 0.0) or (face_lam_lat is not None))
 
     for i in range(start, T):
         s = sig[i]
         dt = sig[i + 1] - s
-        if i == inj and mid_boost > 0 and s >= 0.25:
+        if inj >= 0 and i == inj and mid_boost > 0 and s >= 0.25:
             pull = min(0.45, mid_boost) * min(1.0, (s - 0.20) / 0.25)
             x_draft_s = (1.0 - s) * zdraft + s * eps
             x = x + pull * m * (x_draft_s - x)

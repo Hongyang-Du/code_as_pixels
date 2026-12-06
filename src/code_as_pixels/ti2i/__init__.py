@@ -1,6 +1,14 @@
 """Instruction-Guided Image Editing (TI2I) closed-loop programmatic pixel control."""
 
-from .prompts import REGION_MODES_V1, REGION_MODES_V2, TI2I_BACKBONE_PROFILES, TI2IConfig, clamp_ti2i_config
+from .prompts import (
+    REGION_MODES_V1,
+    REGION_MODES_V2,
+    TI2I_BACKBONE_PROFILES,
+    TI2IConfig,
+    active_plan_schema,
+    active_review_schema,
+    clamp_ti2i_config,
+)
 from .renderer import composite_output, compute_edit_metrics, generate_style_reference, render_unified_4knob, resolve_region_state
 from .runner import official_output_path, run_ti2i_batch, run_ti2i_single
 
@@ -9,6 +17,8 @@ __all__ = [
     "REGION_MODES_V2",
     "TI2I_BACKBONE_PROFILES",
     "TI2IConfig",
+    "active_plan_schema",
+    "active_review_schema",
     "clamp_ti2i_config",
     "composite_output",
     "compute_edit_metrics",

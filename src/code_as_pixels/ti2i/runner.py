@@ -26,12 +26,10 @@ from ..vlm.client import CodexToolUse, call_vlm
 from .prompts import (
     CODE_FIX_SCHEMA,
     FINAL_SELECT_SCHEMA,
-    PLAN_SCHEMA_V1,
-    PLAN_SCHEMA_V2,
-    REVIEW_SCHEMA_V1,
-    REVIEW_SCHEMA_V2,
     TI2I_BACKBONE_PROFILES,
     TI2IConfig,
+    active_plan_schema,
+    active_review_schema,
     build_final_select_prompt,
     build_plan_prompt,
     build_review_prompt,
@@ -134,7 +132,10 @@ def _run_single_case(
         raise ValueError(f"Record {key!r} has no source_path(s).")
     source_orig = compose_multi_image(source_paths)
     w_orig, h_orig = source_orig.size
-    H, W = gen_size(w_orig, h_orig)
+    if cfg.backbone == "h3":
+        H, W = gen_size(w_orig, h_orig, mult=32, area=2048 * 2048)
+    else:
+        H, W = gen_size(w_orig, h_orig)
     src = source_orig.resize((W, H), Image.Resampling.LANCZOS)
     src.save(case_dir / "source.png")
 
@@ -161,8 +162,8 @@ def _run_single_case(
     prof = TI2I_BACKBONE_PROFILES[cfg.backbone]
     n_steps = int(cfg.steps) or int(prof["steps"])
     src_cfg_val = float(prof["src_cfg"])
-    plan_schema = PLAN_SCHEMA_V2 if cfg.profile == "v2" else PLAN_SCHEMA_V1
-    review_schema = REVIEW_SCHEMA_V2 if cfg.profile == "v2" else REVIEW_SCHEMA_V1
+    plan_schema = active_plan_schema(cfg.backbone, cfg.profile)
+    review_schema = active_review_schema(cfg.backbone, cfg.profile)
 
     # Round-0 Visual Planner
     plan_prompt = build_plan_prompt(
@@ -211,10 +212,11 @@ def _run_single_case(
         else:
             print(f"[ti2i:{key}] WARN init code failed: {note[:140]}", flush=True)
 
-    # Optional v2 zero-VGG Cholesky style-reference palette transfer
+    # Optional v2 zero-VGG Cholesky style-reference palette transfer (not used on native-ref H3)
     seed = zlib.crc32(cid.encode())
     if (
-        cfg.profile == "v2"
+        cfg.backbone != "h3"
+        and cfg.profile == "v2"
         and cfg.enable_style_ref_color
         and plan.get("use_style_ref_color")
         and plan.get("style_ref_prompt", "").strip()
@@ -230,7 +232,7 @@ def _run_single_case(
         bb.set_size(H, W)
         zsrc_orig = bb.encode(np.array(src))
         sig = bb.sigmas(n_steps)
-        cond_src = encode_text_lowvram(bb, src_prompt)
+        cond_src = None if cfg.backbone == "h3" else encode_text_lowvram(bb, src_prompt)
 
     cur_base_z = zsrc_orig
     rounds_trace: list[dict] = []
@@ -245,7 +247,8 @@ def _run_single_case(
         (r_dir / "edit_image.py").write_text(cur_code.rstrip() + "\n")
         cur_draft.save(r_dir / "draft.png")
 
-        rstate = resolve_region_state(source_orig, cur_draft_native, cur_cfg, H, W, bb.device)
+        sr = int(getattr(bb, "spatial_ratio", 8))
+        rstate = resolve_region_state(source_orig, cur_draft_native, cur_cfg, H, W, bb.device, spatial_ratio=sr)
         is_local = rstate["is_local"]
         soft_px = rstate["soft_px"]
         m_lat = rstate["m_lat"]
@@ -266,7 +269,16 @@ def _run_single_case(
                     else cur_base_z
                 )
                 zdraft = bb.encode(np.array(cur_draft))
-                cond_tar = encode_text_lowvram(bb, cur_cfg["tar_prompt"])
+                r_seed = seed + (r_idx - 1) * 7
+                if cfg.backbone == "h3":
+                    ref_imgs = (
+                        [source_orig, cur_draft_native]
+                        if (cur_cfg["start_step"] == 0 and cur_cfg["beta"] > 0.05)
+                        else [source_orig]
+                    )
+                    cond_tar = bb.encode_edit_cond(cur_cfg["tar_prompt"], ref_imgs, seed=r_seed)
+                else:
+                    cond_tar = encode_text_lowvram(bb, cur_cfg["tar_prompt"])
                 out_lat, nfe = render_unified_4knob(
                     bb,
                     z_base,
@@ -275,7 +287,7 @@ def _run_single_case(
                     cond_src,
                     cond_tar,
                     sig,
-                    seed + (r_idx - 1) * 7,
+                    r_seed,
                     cur_cfg,
                     is_local=is_local,
                     face_lam_lat=rstate["face_lam_lat"],
