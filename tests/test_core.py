@@ -221,3 +221,248 @@ def test_budget_codex_audit_and_cli_parser():
     assert ns2.command == "ti2i" and ns2.backbone == "longcat" and ns2.profile == "v2"
     ns3 = ap.parse_args(["studio", "--live", "--backbone", "longcat"])
     assert ns3.command == "studio" and ns3.backbone == "longcat" and ns3.live is True
+    ns4 = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--backbone", "h3", "--profile", "v1", "--out", "/tmp/o"])
+    assert ns4.command == "ti2i" and ns4.backbone == "h3" and ns4.profile == "v1"
+    ns5 = ap.parse_args(["download-models", "h3"])
+    assert ns5.command == "download-models" and ns5.models == ["h3"]
+
+
+def test_minimax_h3_backbone_schema_prompts_and_e2e_loop(monkeypatch):
+    """End-to-end audit of MiniMax-H3-Image CAP support (schemas, clamping, 16x masks, all 4 H3 modes)."""
+    import threading
+    from code_as_pixels.backbones import MiniMaxH3ImageBackbone
+    from code_as_pixels.ti2i import runner as ti2i_runner
+    from code_as_pixels.ti2i.prompts import active_plan_schema, active_review_schema
+
+    # 1. Repo & profile registration
+    assert resolve_model_source("h3") == "MiniMaxAI/MiniMax-H3-Image"
+    assert resolve_model_source("h3", "/local/h3") == "/local/h3"
+    assert len(MiniMaxH3ImageBackbone.SAMPLE_SIGMAS) == 7
+    assert MiniMaxH3ImageBackbone.SAMPLE_SIGMAS[0] == 1.0 and MiniMaxH3ImageBackbone.SAMPLE_SIGMAS[-1] == 0.0
+
+    # 2. Schemas omit flowedit_fresh on H3 while keeping it on other backbones
+    for prof in ("v1", "v2"):
+        ps = active_plan_schema("h3", prof)
+        rs = active_review_schema("h3", prof)
+        assert ps["properties"]["mode"]["enum"] == ["unified_lambda", "code_only"]
+        assert rs["properties"]["mode"]["enum"] == ["unified_lambda", "code_only"]
+    assert "flowedit_fresh" in active_plan_schema("qwen", "v2")["properties"]["mode"]["enum"]
+
+    # 3. Clamping enforces H3 PDD invariants (lam=0, tar_cfg=1, beta<=1, no flowedit_fresh, no preserve_box)
+    cl_h3 = clamp_ti2i_config(
+        {
+            "mode": "flowedit_fresh",
+            "start_step": 99,
+            "lam": 0.7,
+            "tar_cfg": 5.5,
+            "beta": 1.4,
+            "region_mode": "global",
+            "preserve_box": [0.1, 0.1, 0.5, 0.5],
+        },
+        backbone="h3",
+        profile="v2",
+    )
+    assert cl_h3["mode"] == "unified_lambda"
+    assert cl_h3["start_step"] == 5
+    assert cl_h3["lam"] == 0.0
+    assert cl_h3["tar_cfg"] == 1.0
+    assert cl_h3["beta"] == 1.0
+    assert cl_h3["preserve_box"] == []
+
+    # 4. Prompts contain H3 Context-IR & diagnostic instructions
+    p_v1 = build_plan_prompt("replace sky", (512, 512), "def edit_image(img): return img", 0.0, backbone="h3", profile="v1")
+    p_v2 = build_plan_prompt("replace sky", (512, 512), "def edit_image(img): return img", 0.0, backbone="h3", profile="v2")
+    assert "<Picture 1>" in p_v1 and "<Picture 2>" in p_v1 and "Context-IR" in p_v1
+    assert "V2 PROFILE EXTENSIONS" not in p_v1 and "V2 PROFILE EXTENSIONS" in p_v2
+    r_h3 = build_review_prompt("replace sky", "a photo", 1, 3, (512, 512), 0.25, cl_h3, "def edit_image(img): return img", [], backbone="h3", profile="v1")
+    assert "H3-SPECIFIC DIAGNOSIS" in r_h3 and "tar_cfg = 1.0" in r_h3
+
+    # 5. 16x spatial-ratio mask shapes across all 5 region modes
+    im = _synthetic_image(128, 96)
+    arr2 = np.array(im)
+    arr2[20:50, 20:60] = [255, 255, 0]
+    draft_im = Image.fromarray(arr2, "RGB")
+    for rm in ("global", "draft_mask", "head_soft_mask", "person_soft_mask", "bg_only_keep_person"):
+        rs = resolve_region_state(
+            im,
+            draft_im,
+            {"region_mode": rm, "mask_box": [0.2, 0.2, 0.8, 0.8], "preserve_box": []},
+            256,
+            320,
+            torch.device("cpu"),
+            spatial_ratio=16,
+        )
+        assert tuple(rs["m_lat"].shape) == (1, 1, 16, 20), f"Bad m_lat shape for {rm}: {rs['m_lat'].shape}"
+
+    # 6. Full 3-round mocked end-to-end _run_single_case covering Native H3, Dual-Ref, Masked SDEdit, and CHAIN code_only
+    class _FakeH3Backbone:
+        kind = "h3"
+        spatial_ratio = 16
+        latent_channels = 24
+        device = torch.device("cpu")
+        pipe = None
+        cfg = 1.0
+
+        def __init__(self):
+            self.h = 256
+            self.w = 256
+            self.lat_hw = (16, 16)
+            self.edit_cond_calls: list[dict] = []
+            self.vel_calls: list[float] = []
+
+        def set_size(self, height: int, width: int) -> None:
+            assert height % 32 == 0 and width % 32 == 0, (height, width)
+            self.h, self.w = height, width
+            self.lat_hw = (height // 16, width // 16)
+
+        def sigmas(self, T: int = 6) -> list[float]:
+            return list(MiniMaxH3ImageBackbone.SAMPLE_SIGMAS)
+
+        def init_noise(self, seed: int) -> torch.Tensor:
+            g = torch.Generator("cpu").manual_seed(int(seed) & 0xFFFFFFFF)
+            return torch.randn((1, 24, *self.lat_hw), generator=g, dtype=torch.float32)
+
+        def encode(self, rgb: np.ndarray) -> torch.Tensor:
+            assert rgb.shape[:2] == (self.h, self.w)
+            return torch.zeros((1, 24, *self.lat_hw), dtype=torch.float32)
+
+        def decode(self, lat: torch.Tensor) -> np.ndarray:
+            assert tuple(lat.shape) == (1, 24, *self.lat_hw)
+            return np.full((self.h, self.w, 3), 120, dtype=np.uint8)
+
+        def encode_text(self, prompt: str) -> dict:
+            raise AssertionError("H3 TI2I loop must NOT call encode_text for cond_src or style_ref")
+
+        def encode_edit_cond(self, prompt: str, ref_images: list, seed: int = 1234) -> dict:
+            self.edit_cond_calls.append({"prompt": prompt, "n_refs": len(ref_images), "seed": seed})
+            return {"tag": "h3_cond", "n_refs": len(ref_images)}
+
+        def velocity(self, x: torch.Tensor, sigma: float, cond: dict) -> torch.Tensor:
+            assert cond is not None and cond.get("tag") == "h3_cond"
+            assert tuple(x.shape) == (1, 24, *self.lat_hw)
+            self.vel_calls.append(round(float(sigma), 4))
+            return torch.zeros_like(x)
+
+    # Use smaller 256x256 H3 canvas in unit test so PIL/CV runs in milliseconds while still asserting mult=32
+    monkeypatch.setattr(ti2i_runner, "gen_size", lambda w, h, mult=16, area=1024 * 1024: (256, 256) if mult == 32 else (128, 128))
+
+    vlm_responses = [
+        # Round-0 Plan: Native Context-IR H3 (s=0, b=0.0, global)
+        {
+            "plan_note": "Native H3 pass first",
+            "region_mode": "global",
+            "mask_box": [],
+            "preserve_box": [0.2, 0.2, 0.6, 0.6],  # should be clamped to [] on H3!
+            "mode": "unified_lambda",
+            "start_step": 0,
+            "lam": 0.5,  # should be clamped to 0.0!
+            "tar_cfg": 4.0,  # should be clamped to 1.0!
+            "beta": 0.0,
+            "src_prompt": "synthetic gradient image",
+            "tar_prompt": "Edit <Picture 1> to add a green square.",
+            "use_style_ref_color": True,  # must be ignored on H3!
+            "style_ref_prompt": "oil painting",
+            "upgrade_initial_code": False,
+            "code_plan": "",
+            "new_code": "",
+        },
+        # Review R1 -> REVISE_CODE_AND_RERUN with Dual-Reference (s=0, b=1.0, draft_mask)
+        {
+            "diagnosis": "Use code blueprint for exact square placement",
+            "verdict": "partial",
+            "action": "REVISE_CODE_AND_RERUN",
+            "reason": "Need exact box layout",
+            "region_mode": "draft_mask",
+            "mask_box": [],
+            "preserve_box": [],
+            "mode": "unified_lambda",
+            "start_step": 0,
+            "lam": 0.0,
+            "tar_cfg": 1.0,
+            "beta": 1.0,
+            "tar_prompt": "Use <Picture 2> layout on <Picture 1>.",
+            "code_plan": "Draw green square",
+            "new_code": "import numpy as np\nfrom PIL import Image\ndef edit_image(img):\n    a = np.array(img)\n    a[20:60, 20:60] = [0, 220, 0]\n    return Image.fromarray(a)\n",
+        },
+        # Review R2 -> TUNE_SAMPLER with Masked SDEdit (s=3, b=0.9, draft_mask)
+        {
+            "diagnosis": "Harmonize draft in place with 3-step SDEdit",
+            "verdict": "partial",
+            "action": "TUNE_SAMPLER",
+            "reason": "Refine edges",
+            "region_mode": "draft_mask",
+            "mask_box": [],
+            "preserve_box": [],
+            "mode": "unified_lambda",
+            "start_step": 3,
+            "lam": 0.0,
+            "tar_cfg": 1.0,
+            "beta": 0.9,
+            "tar_prompt": "Harmonize the green square in <Picture 1>.",
+            "code_plan": "",
+            "new_code": "",
+        },
+        # Final selection across R1, R2, R3
+        {"reason": "R2 dual-ref looks best", "best_round": 2, "verdict": "pass"},
+    ]
+    call_idx = {"i": 0}
+
+    def _fake_call_vlm(*args, **kwargs):
+        resp = vlm_responses[call_idx["i"]]
+        call_idx["i"] += 1
+        return resp
+
+    monkeypatch.setattr(ti2i_runner, "call_vlm", _fake_call_vlm)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        src_p = td_p / "input.png"
+        _synthetic_image(128, 128).save(src_p)
+        fake_bb = _FakeH3Backbone()
+        cfg = TI2IConfig(backbone="h3", profile="v2", max_rounds=3, vlm_backend="codex", save_contact_sheet=True)
+        rec = {
+            "case": "test/h3_case",
+            "task": "test",
+            "cid": "h3_case",
+            "instruction": "Add a green square",
+            "source_path": str(src_p),
+            "source_paths": [str(src_p)],
+            "code": "",
+        }
+        trace = ti2i_runner._run_single_case(cfg, fake_bb, rec, td_p / "run1", threading.Lock())
+        assert trace["backbone"] == "h3" and trace["steps"] == 6
+        assert trace["total_rounds"] == 3 and trace["selected_round"] == 2
+        assert [c["n_refs"] for c in fake_bb.edit_cond_calls] == [1, 2, 1]
+        assert [r["nfe"] for r in trace["rounds"]] == [6, 6, 3]
+        assert len(fake_bb.vel_calls) == 15
+        assert (td_p / "run1" / "final.png").exists() and (td_p / "run1" / "contact_sheet.png").exists()
+
+        # Also verify CHAIN_CODE_ON_OUTPUT + code_only (nfe=0 lossless polish)
+        chain_resps = [
+            vlm_responses[0],
+            {
+                "diagnosis": "Restore untouched border from ORIG_IMG",
+                "verdict": "partial",
+                "action": "CHAIN_CODE_ON_OUTPUT",
+                "reason": "Surgical polish",
+                "region_mode": "global",
+                "mask_box": [],
+                "preserve_box": [],
+                "mode": "code_only",
+                "start_step": 0,
+                "lam": 0.0,
+                "tar_cfg": 1.0,
+                "beta": 0.0,
+                "tar_prompt": "",
+                "code_plan": "Copy top border from ORIG_IMG",
+                "new_code": "import numpy as np\nfrom PIL import Image\ndef edit_image(img):\n    a = np.array(img)\n    o = np.array(ORIG_IMG)\n    a[:10, :] = o[:10, :]\n    return Image.fromarray(a)\n",
+            },
+            {"reason": "R2 polished", "best_round": 2, "verdict": "pass"},
+        ]
+        call_idx["i"] = 0
+        vlm_responses[:] = chain_resps
+        fake_bb2 = _FakeH3Backbone()
+        cfg2 = TI2IConfig(backbone="h3", profile="v1", max_rounds=2, vlm_backend="codex", save_contact_sheet=False)
+        trace2 = ti2i_runner._run_single_case(cfg2, fake_bb2, rec, td_p / "run2", threading.Lock())
+        assert trace2["total_rounds"] == 2 and [r["nfe"] for r in trace2["rounds"]] == [6, 0]
+        assert trace2["rounds"][1]["action_taken"] == "CHAIN_CODE_ON_OUTPUT"

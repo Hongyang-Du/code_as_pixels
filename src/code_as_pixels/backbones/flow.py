@@ -1,8 +1,8 @@
-"""White-box Flow Matching backbones (FLUX.1-dev, Qwen-Image, LongCat-Image) with checkpoint access and re-entry.
+"""White-box Flow Matching backbones (FLUX.1-dev, Qwen-Image, LongCat-Image, MiniMax-H3-Image) with checkpoint access and re-entry.
 
 Convention:
     sigma in [0, 1], sigma = 1 is pure noise, x_t = (1 - sigma) * x_0 + sigma * eps, v = eps - x_0.
-    Latents are kept unpacked [1, 16, H/8, W/8] in float32 (or bfloat16 for exact scheduler parity).
+    Latents are kept unpacked [1, C, H/spatial_ratio, W/spatial_ratio] in float32 (or bfloat16 for exact scheduler parity).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ DEFAULT_MODEL_REPOS: dict[str, str] = {
     "flux": "black-forest-labs/FLUX.1-dev",
     "qwen": "Qwen/Qwen-Image",
     "longcat": "meituan-longcat/LongCat-Image",
+    "h3": "MiniMaxAI/MiniMax-H3-Image",
 }
 
 
@@ -122,6 +123,7 @@ class FlowBackbone:
         load_denoiser: bool = True,
     ):
         self.kind = kind
+        self.spatial_ratio = 8
         self.device = device
         self.h, self.w = height, width
         dt = torch.bfloat16
@@ -139,7 +141,7 @@ class FlowBackbone:
             self.pipe = FluxPipeline.from_pretrained(model_src, torch_dtype=dt, **skip).to(device)
             self.default_steps, self.cfg = 28, 3.5
         else:
-            raise ValueError(f"Unsupported FlowBackbone kind: {kind!r}. Choose from: flux, qwen, longcat.")
+            raise ValueError(f"Unsupported FlowBackbone kind: {kind!r}. Choose from: flux, qwen, longcat, h3.")
 
         self.pipe.set_progress_bar_config(disable=True)
         self.vae = self.pipe.vae
@@ -162,6 +164,8 @@ class FlowBackbone:
             return QwenImageBackbone(**kw)
         if kind == "longcat":
             return LongCatImageBackbone(**kw)
+        if kind == "h3":
+            return MiniMaxH3ImageBackbone(**kw)
         return cls(kind, **kw)
 
     # ---------- conditioning / schedule ----------
@@ -326,6 +330,7 @@ class QwenImageBackbone(FlowBackbone):
         from diffusers import QwenImagePipeline
 
         self.kind = "qwen"
+        self.spatial_ratio = 8
         self.device = device
         if low_vram is None:
             try:
@@ -477,6 +482,7 @@ class LongCatImageBackbone(FlowBackbone):
         from diffusers import LongCatImagePipeline
 
         self.kind = "longcat"
+        self.spatial_ratio = 8
         self.device = device
         if low_vram is None:
             try:
@@ -604,3 +610,390 @@ class LongCatImageBackbone(FlowBackbone):
             scale = (cond_norm / (noise_norm + 1e-8)).clamp(min=0.0, max=1.0)
             out = comb * scale
         return p._unpack_latents(out, self.h, self.w, 8).float()
+
+
+class MiniMaxH3ImageBackbone(FlowBackbone):
+    """Frozen MiniMax-H3-Image (33.1B single-stream DiT + Qwen3-VL-32B + 24-ch 16x ViT-decoder VAE).
+
+    Exact mathematical & API bridge to FlowBackbone:
+      - Fixed 6-step distilled PDD schedule (`sigmas = [1.0, 0.9675, 0.8875, 0.75, 0.5328, 0.2320, 0.0]`),
+        guidance-distilled (`CFG = 1.0`, no negative prompt), per-step output head `pdd_step_index in {0..5}`.
+      - Reversed velocity sign: H3 DiT predicts data-ward velocity `v_h3 = x0 - eps` at `t = 1 - sigma`.
+        `velocity()` negates it to return FlowBackbone's convention `v = eps - x0` (`x0 = x_t - sigma * v`).
+      - 24-channel latents with 16x spatial downsampling and 2x2 patch -> canvas height/width multiples of 32.
+      - ImageNet RGB pixel normalization (`mean=(0.485,0.456,0.406), std=(0.229,0.224,0.225)`), FP32 VAE.
+      - Automatic 2-GPU placement (`cuda:0` = Qwen3-VL ~67 GB, `cuda:1` = DiT ~66 GB + VAE ~2.3 GB)
+        when >=2 GPUs are visible and `device` is unset or `"cuda"`, or automatic component CPU swap on 1 GPU.
+      - Supports both pure T2I (`encode_text`) and native multi-reference editing (`encode_edit_cond` with `<Picture i>`).
+    """
+
+    SAMPLE_SIGMAS = (
+        1.0,
+        0.9675236940383911,
+        0.8875485062599182,
+        0.75,
+        0.5327739119529724,
+        0.23200887441635132,
+        0.0,
+    )
+    PIXEL_MEAN = (0.485, 0.456, 0.406)
+    PIXEL_STD = (0.229, 0.224, 0.225)
+    TEXT_ENCODER_LAYER = 50
+    MAX_SEQUENCE_LENGTH = 4096
+    REFERENCE_NOISE_AUG = 0.999
+    IMAGE_TAG = 0
+    TEXT_TAG = 1
+
+    def __init__(
+        self,
+        device: str | None = None,
+        height: int = 2048,
+        width: int = 2048,
+        model_path: str | None = None,
+        low_vram: Optional[bool] = None,
+        load_text_encoders: bool = True,
+        load_denoiser: bool = True,
+    ):
+        try:
+            from diffusers import (
+                AutoencoderKLMiniMaxH3Image,
+                MiniMaxH3ImageTransformer2DModel,
+                MiniMaxH3Scheduler,
+            )
+            from transformers import Qwen2TokenizerFast, Qwen3VLForConditionalGeneration, Qwen3VLProcessor
+        except ImportError as exc:
+            raise ImportError(
+                "MiniMaxH3ImageBackbone requires diffusers installed from git main and transformers>=5.0.0: "
+                "pip install git+https://github.com/huggingface/diffusers.git 'transformers>=5.0.0'"
+            ) from exc
+
+        self.kind = "h3"
+        self.spatial_ratio = 16
+        self.latent_channels = 24
+        self.patch_size = (1, 2, 2)
+        self.canvas_multiple = 32
+        self.default_steps = 6
+        self.cfg = 1.0
+
+        ngpu = torch.cuda.device_count() if torch.cuda.is_available() else 0
+        can_split_2gpu = False
+        if ngpu >= 2 and device in (None, "", "cuda"):
+            try:
+                m0 = torch.cuda.get_device_properties(0).total_memory
+                m1 = torch.cuda.get_device_properties(1).total_memory
+                can_split_2gpu = min(m0, m1) >= 72 * (1024**3)
+            except Exception:
+                can_split_2gpu = True
+        if can_split_2gpu:
+            self.te_device = torch.device("cuda:0")
+            self.device = torch.device("cuda:1")
+            self.low_vram = False
+        else:
+            dev = torch.device("cuda:0" if device in (None, "", "cuda") and ngpu >= 1 else (device or "cpu"))
+            self.te_device = dev
+            self.device = dev
+            if low_vram is None:
+                try:
+                    idx = dev.index if dev.index is not None else torch.cuda.current_device()
+                    total_bytes = torch.cuda.get_device_properties(idx).total_memory
+                    low_vram = total_bytes < 145 * (1024**3)
+                except Exception:
+                    low_vram = True
+            self.low_vram = bool(low_vram)
+
+        model_src = resolve_model_source("h3", model_path)
+        self.tokenizer = Qwen2TokenizerFast.from_pretrained(model_src, subfolder="tokenizer") if load_text_encoders else None
+        self.processor = Qwen3VLProcessor.from_pretrained(model_src, subfolder="processor") if load_text_encoders else None
+        self.text_encoder = (
+            Qwen3VLForConditionalGeneration.from_pretrained(
+                model_src, subfolder="text_encoder", torch_dtype=torch.bfloat16
+            )
+            if load_text_encoders
+            else None
+        )
+        self.transformer = (
+            MiniMaxH3ImageTransformer2DModel.from_pretrained(
+                model_src, subfolder="transformer_diffusers", torch_dtype=torch.bfloat16
+            )
+            if load_denoiser
+            else None
+        )
+        self.vae = (
+            AutoencoderKLMiniMaxH3Image.from_pretrained(
+                model_src, subfolder="vae_diffusers", torch_dtype=torch.float32
+            )
+            if load_denoiser
+            else None
+        )
+        self.scheduler = MiniMaxH3Scheduler.from_pretrained(model_src, subfolder="scheduler")
+        self.pipe = None
+
+        if self.vae is not None:
+            self.vae.to(self.device).eval()
+        if self.text_encoder is not None:
+            self.text_encoder.eval()
+        if self.transformer is not None:
+            self.transformer.eval()
+        if self.low_vram and load_text_encoders and load_denoiser:
+            self._gpu_resident = "none"
+        else:
+            if self.text_encoder is not None:
+                self.text_encoder.to(self.te_device)
+            if self.transformer is not None:
+                self.transformer.to(self.device)
+            self._gpu_resident = "both"
+
+        if self.vae is not None:
+            self.lat_mean = torch.tensor(
+                self.vae.config.latents_mean, dtype=torch.float32, device=self.device
+            ).view(1, -1, 1, 1)
+            self.lat_std = torch.tensor(
+                self.vae.config.latents_std, dtype=torch.float32, device=self.device
+            ).view(1, -1, 1, 1)
+        else:
+            self.lat_mean = None
+            self.lat_std = None
+        self.pixel_mean = torch.tensor(self.PIXEL_MEAN, dtype=torch.float32, device=self.device).view(1, 3, 1, 1)
+        self.pixel_std = torch.tensor(self.PIXEL_STD, dtype=torch.float32, device=self.device).view(1, 3, 1, 1)
+
+        ts = torch.tensor([1.0 - s for s in self.SAMPLE_SIGMAS[:-1]], dtype=torch.float32)
+        self._timesteps_f32 = ts
+        self._sigmas_f32 = [float(x) for x in torch.cat([1.0 - ts, torch.zeros(1)])]
+        self.set_size(height, width)
+
+    def _ensure_gpu(self, which: str) -> None:
+        if not self.low_vram or self._gpu_resident in (which, "both"):
+            return
+        if which == "text_encoder":
+            if self._gpu_resident == "transformer" and self.transformer is not None:
+                self.transformer.to("cpu")
+                torch.cuda.empty_cache()
+            if self.text_encoder is not None:
+                self.text_encoder.to(self.te_device)
+            self._gpu_resident = "text_encoder"
+        elif which == "transformer":
+            if self._gpu_resident == "text_encoder" and self.text_encoder is not None:
+                self.text_encoder.to("cpu")
+                torch.cuda.empty_cache()
+            if self.transformer is not None:
+                self.transformer.to(self.device)
+            self._gpu_resident = "transformer"
+        else:
+            raise ValueError(which)
+
+    def set_size(self, height: int, width: int) -> None:
+        """Change output canvas resolution (must be multiples of 32 = 16x VAE * 2x2 patch)."""
+        assert height % 32 == 0 and width % 32 == 0, f"H3 resolution must be multiples of 32, got {height}x{width}"
+        self.h, self.w = height, width
+        self.lat_hw = (height // 16, width // 16)
+
+    def sigmas(self, T: int = 6) -> list[float]:
+        return list(self._sigmas_f32)
+
+    def init_noise(self, seed: int) -> torch.Tensor:
+        g = torch.Generator("cpu").manual_seed(int(seed) & 0xFFFFFFFF)
+        return torch.randn((1, self.latent_channels, *self.lat_hw), generator=g, dtype=torch.float32).to(self.device)
+
+    @torch.no_grad()
+    def encode(self, rgb: np.ndarray) -> torch.Tensor:
+        pixels = torch.from_numpy(rgb).to(self.device).permute(2, 0, 1)[None].float() / 255.0
+        pixels = (pixels - self.pixel_mean) / self.pixel_std
+        z = self.vae.encode(pixels, return_dict=False)[0].mode().float()
+        return (z - self.lat_mean) / self.lat_std
+
+    @torch.no_grad()
+    def decode(self, lat: torch.Tensor) -> np.ndarray:
+        z = lat.to(self.device, dtype=torch.float32) * self.lat_std + self.lat_mean
+        img = self.vae.decode(z, return_dict=False)[0].float()
+        img = (img * self.pixel_std + self.pixel_mean).clamp(0.0, 1.0)
+        return (img * 255.0).clamp(0, 255).to(torch.uint8)[0].permute(1, 2, 0).cpu().numpy()
+
+    @torch.no_grad()
+    def encode_text(self, prompt: str) -> dict:
+        """Pure text-to-image conditioning (no reference image)."""
+        from diffusers.modular_pipelines.minimax_h3_image.encoders import get_qwen3vl_prompt_embeds
+
+        self._ensure_gpu("text_encoder")
+        token_ids = self.tokenizer(prompt, add_special_tokens=False)["input_ids"][: self.MAX_SEQUENCE_LENGTH]
+        if not token_ids:
+            token_ids = self.tokenizer(" ", add_special_tokens=False)["input_ids"]
+        pe = get_qwen3vl_prompt_embeds(
+            self.text_encoder,
+            self.processor,
+            token_ids,
+            {},
+            text_encoder_layer=self.TEXT_ENCODER_LAYER,
+            device=self.te_device,
+            dtype=torch.bfloat16,
+        ).to(self.device)
+        tags = torch.full((len(token_ids),), self.TEXT_TAG, dtype=torch.long)
+        return dict(prompt_embeds=pe, text_token_tags=tags, ref_rows=None, ref_grids=[], _layout_cache={})
+
+    @torch.no_grad()
+    def encode_edit_cond(self, prompt: str, ref_images: list, seed: int = 1234) -> dict:
+        """Native MiniMax-H3-Image multi-reference edit conditioning (`<Picture 1>`, `<Picture 2>`, ...)."""
+        from PIL import Image, ImageOps
+        from diffusers.modular_pipelines.minimax_h3_image.before_denoise import patchify_video_latents
+        from diffusers.modular_pipelines.minimax_h3_image.before_encoder import bound_short_edge
+        from diffusers.modular_pipelines.minimax_h3_image.encoders import get_qwen3vl_prompt_embeds
+
+        imgs = [ImageOps.exif_transpose(im).convert("RGB") for im in ref_images]
+        ref_imgs = []
+        vis_imgs = []
+        for im in imgs:
+            rw, rh = bound_short_edge(im.width, im.height, 1024, 2048, self.canvas_multiple)
+            ref_imgs.append(im if (rw, rh) == im.size else im.resize((rw, rh), Image.Resampling.LANCZOS))
+            vw, vh = bound_short_edge(im.width, im.height, 1024, 1024, self.canvas_multiple)
+            vis_imgs.append(im if (vw, vh) == im.size else im.resize((vw, vh), Image.Resampling.LANCZOS))
+
+        self._ensure_gpu("text_encoder")
+        vision = self.processor.image_processor(images=vis_imgs, return_tensors="pt")
+        merge_size = self.processor.image_processor.merge_size ** 2
+        token_ids, token_tags = [], []
+        v_start = self.tokenizer.convert_tokens_to_ids("<|vision_start|>")
+        v_pad = self.tokenizer.convert_tokens_to_ids("<|image_pad|>")
+        v_end = self.tokenizer.convert_tokens_to_ids("<|vision_end|>")
+        for idx, grid in enumerate(vision["image_grid_thw"]):
+            label_ids = self.tokenizer(f"Picture {idx + 1}: ", add_special_tokens=False)["input_ids"][
+                : self.MAX_SEQUENCE_LENGTH
+            ]
+            vision_ids = [v_start] + [v_pad] * (int(grid.prod()) // merge_size) + [v_end]
+            token_ids += label_ids + vision_ids
+            token_tags += [self.TEXT_TAG] * len(label_ids) + [self.IMAGE_TAG] * len(vision_ids)
+        prompt_ids = self.tokenizer(prompt, add_special_tokens=False)["input_ids"][: self.MAX_SEQUENCE_LENGTH]
+        token_ids += prompt_ids
+        token_tags += [self.TEXT_TAG] * len(prompt_ids)
+
+        pe = get_qwen3vl_prompt_embeds(
+            self.text_encoder,
+            self.processor,
+            token_ids,
+            {"pixel_values": vision["pixel_values"], "image_grid_thw": vision["image_grid_thw"]},
+            text_encoder_layer=self.TEXT_ENCODER_LAYER,
+            device=self.te_device,
+            dtype=torch.bfloat16,
+        ).to(self.device)
+        tags = torch.tensor(token_tags, dtype=torch.long)
+
+        gen = torch.Generator("cpu").manual_seed(int(seed) & 0xFFFFFFFF)
+        _, patch_h, patch_w = self.patch_size
+        ref_grids = []
+        cond_rows = []
+        t_ref = torch.tensor(self.REFERENCE_NOISE_AUG, dtype=torch.float32)
+        for im in ref_imgs:
+            px = torch.from_numpy(np.array(im)).to(self.device).permute(2, 0, 1)[None]
+            px = px[
+                ...,
+                : px.shape[-2] // self.spatial_ratio * self.spatial_ratio,
+                : px.shape[-1] // self.spatial_ratio * self.spatial_ratio,
+            ]
+            px = (px.to(torch.float32).div(255.0) - self.pixel_mean) / self.pixel_std
+            post = self.vae.encode(px, return_dict=False)[0]
+            lat = post.sample(generator=gen).to(torch.float16).float()
+            lat = lat[..., : lat.shape[-2] // patch_h * patch_h, : lat.shape[-1] // patch_w * patch_w]
+            lat = (lat - self.lat_mean) / self.lat_std
+            ref_grids.append((int(lat.shape[-2]), int(lat.shape[-1])))
+            noise = torch.randn(lat.shape, generator=gen, dtype=torch.float32).to(self.device)
+            noised = self.scheduler.scale_noise(lat, t_ref, noise)
+            cond_rows.append(patchify_video_latents(noised[:, :, None], self.patch_size))
+        ref_rows = torch.cat(cond_rows, dim=0)
+        return dict(
+            prompt_embeds=pe,
+            text_token_tags=tags,
+            ref_rows=ref_rows,
+            ref_grids=ref_grids,
+            _layout_cache={},
+        )
+
+    def _get_layout(self, cond: dict) -> dict:
+        from diffusers.modular_pipelines.minimax_h3_image.before_denoise import build_image_packed_sequence
+
+        key = self.lat_hw
+        if key in cond["_layout_cache"]:
+            return cond["_layout_cache"][key]
+        pos_ids, tok_tags, img_idx, txt_idx, num_ref = build_image_packed_sequence(
+            cond["text_token_tags"],
+            cond["ref_grids"],
+            self.lat_hw[0],
+            self.lat_hw[1],
+            self.patch_size,
+            self.IMAGE_TAG,
+        )
+        seq_len = int(img_idx.numel() + txt_idx.numel())
+        row_plans = []
+        for ts_val in self._timesteps_f32:
+            rt = torch.full((seq_len,), float(ts_val), dtype=torch.float32)
+            if num_ref > 0:
+                rt[img_idx[:num_ref]] = self.REFERENCE_NOISE_AUG
+            uniq, inv = torch.unique(rt, sorted=True, return_inverse=True)
+            row_plans.append((uniq.to(self.device), inv.to(self.device)))
+        layout = dict(
+            position_ids=pos_ids.to(self.device),
+            token_tags=tok_tags.to(self.device),
+            image_indices=img_idx.to(self.device),
+            text_indices=txt_idx.to(self.device),
+            num_reference_rows=num_ref,
+            row_plans=row_plans,
+        )
+        cond["_layout_cache"][key] = layout
+        return layout
+
+    @torch.no_grad()
+    def velocity(self, x: torch.Tensor, sigma: float, cond: dict) -> torch.Tensor:
+        """Predict FlowBackbone-convention velocity `v = eps - x0` (negated from H3's data-ward velocity)."""
+        from diffusers.modular_pipelines.minimax_h3_image.before_denoise import patchify_video_latents
+
+        self._ensure_gpu("transformer")
+        layout = self._get_layout(cond)
+        step_idx = min(range(6), key=lambda i: abs(self._sigmas_f32[i] - float(sigma)))
+        uniq_t, t_idx = layout["row_plans"][step_idx]
+
+        tgt_rows = patchify_video_latents(x.to(self.device, dtype=torch.float32)[:, :, None], self.patch_size)
+        packed = torch.cat([cond["ref_rows"], tgt_rows], dim=0) if cond["ref_rows"] is not None else tgt_rows
+
+        v_h3_rows = self.transformer(
+            hidden_states=packed[None],
+            encoder_hidden_states=cond["prompt_embeds"],
+            timestep=uniq_t,
+            timestep_indices=t_idx,
+            pdd_step_index=step_idx,
+            position_ids=layout["position_ids"],
+            token_tags=layout["token_tags"],
+            image_indices=layout["image_indices"],
+            text_indices=layout["text_indices"],
+            return_dict=False,
+        )[0][0, layout["num_reference_rows"] :].float()
+
+        _, patch_h, patch_w = self.patch_size
+        H_lat, W_lat = self.lat_hw
+        v_h3 = v_h3_rows.reshape(1, H_lat // patch_h, W_lat // patch_w, self.latent_channels, patch_h, patch_w)
+        v_h3 = v_h3.permute(0, 3, 1, 4, 2, 5).reshape(1, self.latent_channels, H_lat, W_lat).contiguous()
+        return -v_h3
+
+    @torch.no_grad()
+    def generate_edit(
+        self,
+        ref_images: list,
+        prompt: str,
+        output_size: tuple[int, int] | None = None,
+        seed: int = 1234,
+        min_generation_area: int = 4194304,
+    ):
+        """Official 6-step native MiniMax-H3-Image editing pass (returns PIL.Image RGB)."""
+        from PIL import Image
+        from diffusers.modular_pipelines.minimax_h3_image.before_denoise import get_image_canvas_size
+
+        out_w, out_h = output_size if output_size is not None else ref_images[0].size
+        canv_h, canv_w = get_image_canvas_size(out_h, out_w, min_generation_area, self.canvas_multiple)
+        self.set_size(canv_h, canv_w)
+        cond = self.encode_edit_cond(prompt, ref_images, seed=seed)
+        sig = self.sigmas(6)
+        x = self.init_noise(seed)
+        for i in range(6):
+            s = sig[i]
+            v = self.velocity(x, s, cond)
+            x = x + (sig[i + 1] - s) * v
+        img = Image.fromarray(self.decode(x), "RGB")
+        if img.size != (out_w, out_h):
+            img = img.resize((out_w, out_h), Image.Resampling.LANCZOS)
+        return img

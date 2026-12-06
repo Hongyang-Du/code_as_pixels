@@ -55,7 +55,7 @@
 
 ## Overview
 
-**Code as Pixels** (`code-as-pixels`) is a unified, zero-training closed-loop control framework for frozen flow-matching models (**`FLUX.1-dev`**, **`Qwen-Image`**, and **`LongCat-Image`**) across both **Text-to-Image (T2I)** and **Instruction-Guided Image Editing (TI2I)**:
+**Code as Pixels** (`code-as-pixels`) is a unified, zero-training closed-loop control framework for frozen flow-matching models (**`FLUX.1-dev`**, **`Qwen-Image`**, **`LongCat-Image`**, and **`MiniMax-H3-Image`**) across both **Text-to-Image (T2I)** and **Instruction-Guided Image Editing (TI2I)**:
 
 - **Text-to-Image (`t2i`) — Mid-Trajectory Rewind & Masked Re-Entry**: Runs one standard Euler ODE pass caching intermediate latent states $(x_k, v_k)$ and previews $\hat{x}_0 = x_k - \sigma_k v_k$ along a filmstrip (`steps 15, 25, 34, 42` + final). When a defect appears (count, layout, color, wrong object), the VLM authors a sandboxed `edit_image(img)` Python script and rewinds via masked latent re-entry (up to 2 rounds).
 - **Image Editing (`ti2i`) — Closed-Loop 4-Knob Flow Rendering (with `flowedit_fresh`)**: Inspects the source image + instruction, chooses an OpenCV semantic region mask (`draft_mask`, `global`, `head_soft_mask`, `person_soft_mask`, `bg_only_keep_person`), optionally authors a 2D pixel draft (`PIL`/`cv2` + deterministic NPR `style_filters`), and renders via one of three modes over up to 3 review rounds (`ACCEPT`, `TUNE_SAMPLER`, `REVISE_CODE_AND_RERUN`, `CHAIN_CODE_ON_OUTPUT`):
@@ -121,8 +121,9 @@ code-as-pixels check
 | `flux` | [`black-forest-labs/FLUX.1-dev`](https://huggingface.co/black-forest-labs/FLUX.1-dev) | T2I, TI2I | 1024 px / 50 (T2I), 28 (TI2I) | ~32 GB *(T5 auto-offloaded)* | Gated (`HF_TOKEN`) |
 | `qwen` | [`Qwen/Qwen-Image`](https://huggingface.co/Qwen/Qwen-Image) | T2I, TI2I | 1024 px / 50 (T2I), 40 (TI2I) | 48 GB *(auto swap)* or 80 GB | Public |
 | `longcat` | [`meituan-longcat/LongCat-Image`](https://huggingface.co/meituan-longcat/LongCat-Image) | T2I, TI2I | 1024 px / 50 (T2I), 40 (TI2I) | ~32 GB *(auto swap <36 GB)* | Public |
+| `h3` | [`MiniMaxAI/MiniMax-H3-Image`](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) | TI2I | 2048 px / 6 (PDD distilled) | 2×80 GB *(zero offload)* or 1×80 GB *(auto swap)* | Public *(diffusers main + transformers>=5)* |
 
-> **Low-VRAM auto-swapping:** `QwenImageBackbone` (< 65 GB VRAM) and `LongCatImageBackbone` (< 36 GB VRAM) automatically swap `text_encoder` and `transformer` at the component level so they run cleanly on 32–48 GB GPUs. Set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` on 48 GB GPUs.
+> **Low-VRAM auto-swapping:** `QwenImageBackbone` (< 65 GB VRAM), `LongCatImageBackbone` (< 36 GB VRAM), and `MiniMaxH3ImageBackbone` (< 145 GB on 1 GPU; auto 2-GPU split when >= 2 GPUs are visible) automatically swap `text_encoder` and `transformer` at the component level. Set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` on 48 GB GPUs. For `--backbone h3`, install `diffusers` from git main and `transformers>=5.0.0`.
 
 <details>
 <summary><strong>Pre-downloading weights &amp; offline local paths</strong></summary>
@@ -183,7 +184,7 @@ code-as-pixels ti2i \
   --max-rounds 3 \
   --vlm-backend openai \
   --out outputs/ti2i_demo
-# Switch backbone with --backbone flux or --backbone longcat
+# Switch backbone with --backbone flux, --backbone longcat, or --backbone h3 (MiniMax-H3-Image, 6-step PDD)
 # Multi-image composition: --image img1.png img2.png
 ```
 
@@ -200,7 +201,7 @@ run_t2i_single(
     cfg=T2IConfig(backbone="longcat", strategy="filmstrip", vlm_backend="openai"),
 )
 
-# Image Editing (backbone="flux" | "qwen" | "longcat", with flowedit_fresh + unified_lambda + code_only)
+# Image Editing (backbone="flux" | "qwen" | "longcat" | "h3")
 run_ti2i_single(
     image="input.png",
     instruction="Replace the coffee mug with a small potted cactus",

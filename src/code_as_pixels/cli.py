@@ -126,6 +126,9 @@ def download_models(
     for name in models:
         repo_id = DEFAULT_MODEL_REPOS.get(name.lower(), name)
         target_local = str(Path(local_dir) / name.lower()) if local_dir else None
+        ignore = ["flux1-dev.safetensors", "ae.safetensors", "*.gguf"]
+        if name.lower() == "h3" or repo_id == DEFAULT_MODEL_REPOS["h3"]:
+            ignore.extend(["transformer/*", "vae/*", "assets/*", "examples/*", "pdd_fused_heads.safetensors"])
         print(f"[download] Fetching {repo_id} ...", flush=True)
         path = snapshot_download(
             repo_id,
@@ -133,7 +136,7 @@ def download_models(
             local_dir=target_local,
             token=tok,
             allow_patterns=["*.json", "*.txt", "*.model", "*.safetensors", "*.jinja"],
-            ignore_patterns=["flux1-dev.safetensors", "ae.safetensors", "*.gguf"],
+            ignore_patterns=ignore,
             max_workers=max_workers,
         )
         print(f"[download] Ready: {repo_id} -> {path}", flush=True)
@@ -370,11 +373,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ti2i.add_argument("--manifest", type=Path, default=None, help="Batch JSONL manifest")
     p_ti2i.add_argument("--benchmark", choices=("custom", "gedit_v1", "imgedit_basic", "gedit_v2", "risebench_pp"), default="custom")
     p_ti2i.add_argument("--out", type=Path, required=True, help="Output directory")
-    p_ti2i.add_argument("--backbone", choices=("flux", "qwen", "longcat"), default="qwen")
+    p_ti2i.add_argument("--backbone", choices=("flux", "qwen", "longcat", "h3"), default="qwen")
     p_ti2i.add_argument("--profile", choices=("v2", "v1"), default="v2", help="v2: 5 semantic masks + NPR style filters; v1: 2-mode global/draft_mask")
     p_ti2i.add_argument("--model-path", default=None, help="Optional local path or HF repo override for the backbone")
     p_ti2i.add_argument("--model-name", default="", help="Optional output subfolder name under official_outputs/")
-    p_ti2i.add_argument("--steps", type=int, default=0, help="Denoising steps (0 = 28 for flux, 40 for qwen/longcat)")
+    p_ti2i.add_argument("--steps", type=int, default=0, help="Denoising steps (0 = 28 for flux, 40 for qwen/longcat, 6 for h3)")
     p_ti2i.add_argument("--max-rounds", type=int, default=3, help="Max closed-loop refinement rounds (1-3)")
     p_ti2i.add_argument("--prompt-mode", choices=("agent", "fixed_instruction"), default="agent")
     p_ti2i.add_argument("--disable-style-ref-color", action="store_true", help="Disable optional Cholesky palette reference transfer")
@@ -394,7 +397,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dl.add_argument(
         "models",
         nargs="+",
-        help="Model aliases (flux, qwen, longcat, all) or explicit HuggingFace repo IDs",
+        help="Model aliases (flux, qwen, longcat, h3, all) or explicit HuggingFace repo IDs",
     )
     p_dl.add_argument("--cache-dir", default=None, help="Optional HuggingFace cache directory (defaults to HF_HOME)")
     p_dl.add_argument("--local-dir", default=None, help="Optional directory to materialize standalone model folders")

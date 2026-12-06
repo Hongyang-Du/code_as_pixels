@@ -7,6 +7,7 @@ from .flow import (
     FlowBackbone,
     Hook,
     LongCatImageBackbone,
+    MiniMaxH3ImageBackbone,
     QwenImageBackbone,
     ReinjectPolicy,
     TrajectoryState,
@@ -19,15 +20,17 @@ from .flow import (
 
 
 def create_backbone(kind: str, **kwargs):
-    """Instantiate a frozen white-box flow backbone (`flux`, `qwen`, or `longcat`)."""
+    """Instantiate a frozen white-box flow backbone (`flux`, `qwen`, `longcat`, or `h3`)."""
     kind = kind.lower()
     if kind == "qwen":
         return QwenImageBackbone(**kwargs)
     if kind == "longcat":
         return LongCatImageBackbone(**kwargs)
+    if kind == "h3":
+        return MiniMaxH3ImageBackbone(**kwargs)
     if kind == "flux":
         return FlowBackbone("flux", **kwargs)
-    raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat.")
+    raise ValueError(f"Unsupported backbone {kind!r}. Choose from: flux, qwen, longcat, h3.")
 
 
 __all__ = [
@@ -35,6 +38,7 @@ __all__ = [
     "FlowBackbone",
     "Hook",
     "LongCatImageBackbone",
+    "MiniMaxH3ImageBackbone",
     "QwenImageBackbone",
     "ReinjectPolicy",
     "TrajectoryState",

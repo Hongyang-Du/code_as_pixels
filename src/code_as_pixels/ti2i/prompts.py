@@ -42,6 +42,18 @@ TI2I_BACKBONE_PROFILES: dict[str, dict] = {
         "src_cfg": 1.0,
         "default_model_name": "code_as_pixels_longcat",
     },
+    "h3": {
+        "label": "frozen MiniMaxAI/MiniMax-H3-Image (33B unified DiT + Qwen3-VL, 6-step distilled, CFG=1)",
+        "steps": 6,
+        "start_min": 0,
+        "start_max": 5,
+        "start_default": 0,
+        "cfg_min": 1.0,
+        "cfg_max": 1.0,
+        "cfg_default": 1.0,
+        "src_cfg": 1.0,
+        "default_model_name": "code_as_pixels_h3",
+    },
 }
 
 REGION_MODES_V1 = ("global", "draft_mask")
@@ -225,9 +237,29 @@ CODE_FIX_SCHEMA = {
 }
 
 
+def active_plan_schema(backbone: str = "qwen", profile: str = "v2") -> dict:
+    """Return the Round-0 planning JSON schema tailored to `(backbone, profile)`."""
+    base = PLAN_SCHEMA_V2 if profile == "v2" else PLAN_SCHEMA_V1
+    if backbone == "h3":
+        s = json.loads(json.dumps(base))
+        s["properties"]["mode"]["enum"] = ["unified_lambda", "code_only"]
+        return s
+    return base
+
+
+def active_review_schema(backbone: str = "qwen", profile: str = "v2") -> dict:
+    """Return the closed-loop review JSON schema tailored to `(backbone, profile)`."""
+    base = REVIEW_SCHEMA_V2 if profile == "v2" else REVIEW_SCHEMA_V1
+    if backbone == "h3":
+        s = json.loads(json.dumps(base))
+        s["properties"]["mode"]["enum"] = ["unified_lambda", "code_only"]
+        return s
+    return base
+
+
 @dataclass
 class TI2IConfig:
-    backbone: str = "qwen"  # flux | qwen | longcat
+    backbone: str = "qwen"  # flux | qwen | longcat | h3
     profile: str = "v2"  # v2 (5 semantic masks + style_filters + Cholesky) | v1 (2-mode global/draft_mask)
     model_path: str | None = None
     steps: int = 0
@@ -285,6 +317,14 @@ def clamp_ti2i_config(cfg: dict, backbone: str = "qwen", profile: str = "v2") ->
         elif mode == "unified_lambda" and beta <= 0.05:
             start = min(start, 21)
             lam = min(lam, 0.25)
+    elif backbone == "h3":
+        # MiniMax-H3-Image is a 6-step PDD guidance-distilled unified model (CFG=1.0, native <Picture 1> ref).
+        # Contrastive v_src subtraction (lam > 0) and flowedit_fresh fight the distilled per-step PDD heads.
+        if mode == "flowedit_fresh":
+            mode = "unified_lambda"
+        lam = 0.0
+        tar_cfg = 1.0
+        beta = min(1.0, beta)
     valid_regions = REGION_MODES_V2 if profile == "v2" else REGION_MODES_V1
     rmode = cfg.get("region_mode", "draft_mask")
     if rmode not in valid_regions:
@@ -300,7 +340,7 @@ def clamp_ti2i_config(cfg: dict, backbone: str = "qwen", profile: str = "v2") ->
     )
     if profile == "v2":
         out["mask_box"] = _sanitize_box(cfg.get("mask_box"))
-        out["preserve_box"] = _sanitize_box(cfg.get("preserve_box"))
+        out["preserve_box"] = [] if backbone == "h3" else _sanitize_box(cfg.get("preserve_box"))
     else:
         out["mask_box"] = []
         out["preserve_box"] = []
@@ -408,8 +448,49 @@ PROMPT ENGINEERING (Qwen2.5-VL-7B text encoder, no 77-token truncation):
 """
 
 
+H3_GUIDE = """
+UNIFIED REFERENCE-CONDITIONED RENDERER SPECIFICATION (frozen MiniMaxAI/MiniMax-H3-Image: 33.1B DiT + Qwen3-VL-32B, fixed 6-step distilled PDD schedule, CFG=1.0, native 4MP canvas):
+Key architectural properties:
+- Unlike pure T2I models, MiniMax-H3-Image NATIVELY accepts reference images (`<Picture 1>`, `<Picture 2>`) inside BOTH Qwen3-VL and the single-stream DiT.
+- Fixed 6-step PDD sigma schedule: `step 0: σ=1.000 (full 6-step generation/edit)`, `step 1: σ=0.968`, `step 2: σ=0.888`, `step 3: σ=0.750`, `step 4: σ=0.533`, `step 5: σ=0.232`.
+- Guidance-distilled (`tar_cfg = 1.0`, `lam = 0.0` are FIXED — NEVER waste a round tuning `tar_cfg` or `lam`!).
+
+Modes & How `(start_step, beta, region_mode)` map to H3-Image:
+1. **Native Context-IR H3 Edit** (`mode="unified_lambda"`, `start_step=0`, `beta=0.0`):
+   - H3-Image receives `<Picture 1>` = ORIGINAL source image and runs all 6 PDD steps from `σ=1.0`.
+   - Best for holistic relighting, style/material transfer, 3D pose/expression/viewpoint edits, portrait retouching, object removal/addition, and photorealistic synthesis where H3's native 33B edit prior shines.
+   - Use `region_mode="global"` for holistic edits AND for background replacements with complex irregular foreground silhouettes (hair, gaps between arms/torso, soft lighting edges) so H3 blends lighting and boundaries seamlessly without hand-coded CV cutout slivers — then use `CHAIN_CODE_ON_OUTPUT` in Round 2 ONLY if a specific face/text/object drifted and needs lossless restoration from `ORIG_IMG`. Reserve `region_mode="draft_mask"` for clean localized edits (object add/remove/replace, text edits, localized color/material swaps) where the edited area has clear boundaries!
+2. **Dual-Reference Code-Blueprint H3 Edit** (`mode="unified_lambda"`, `start_step=0`, `beta > 0.0`, e.g., `beta=1.0`):
+   - H3-Image receives TWO reference images: `<Picture 1>` = ORIGINAL source image AND `<Picture 2>` = CODE DRAFT, running all 6 PDD steps!
+   - Refer explicitly to `<Picture 1>` for preserved identity/lighting/scene and `<Picture 2>` as the exact visual layout/text/object placement guide in `tar_prompt`.
+   - Best for spatial layout, counting, reasoning/diagram edits, exact object placement/size, and complex text placement where Python code establishes exact geometry and H3 renders 4MP photorealism!
+3. **Masked Latent SDEdit on H3** (`mode="unified_lambda"`, `start_step in {2, 3, 4}`, `beta in [0.7, 1.0]`, `region_mode="draft_mask"` or `"global"`):
+   - Starts from the noised code-draft latent at `step 2 (σ=0.888)`, `step 3 (σ=0.750)`, or `step 4 (σ=0.533)` while STILL conditioning on `<Picture 1>` (original source) for seamless lighting/palette harmony.
+   - Best when a well-crafted code draft already has exact color/typography/texture/artwork that should be harmonized in-place rather than re-synthesized from scratch.
+4. **`code_only`**:
+   - Exact lossless pixel output (0 diffusion steps). Use ONLY for crisp flat graphics/text overlays, exact pixel color swaps, or `CHAIN_CODE_ON_OUTPUT` surgical polish restoring untouched regions from `ORIG_IMG`.
+
+PROMPT ENGINEERING FOR MINIMAX-H3-IMAGE (Context-IR Style — CRITICAL FOR QUALITY!):
+- MiniMax-H3-Image was trained with rich, explicit English **Context-IR** prompts (up to 4096 tokens, Qwen3-VL encoder) that explicitly reference `<Picture 1>` (and `<Picture 2>` whenever `start_step == 0` and `beta > 0.0`).
+- Structure `tar_prompt` clearly:
+  1. Explicitly name what is preserved from `<Picture 1>` (e.g., `"In <Picture 1>, the person's face, clothing, lighting, and background remain fully preserved..."`).
+  2. Describe the exact target visual edit in vivid, concrete visual detail (exact wording/spelling/font for text, exact material/lighting/shadows, exact spatial position and interaction with surrounding objects).
+  3. When `start_step == 0` and `beta > 0.0`, explicitly state how `<Picture 2>` guides the exact placement/layout/content while keeping the photorealism, lighting, and untouched regions of `<Picture 1>`.
+  4. When changing medium/style (e.g., anime, oil painting, watercolor, 3D render), describe the entire target image in medium-native terms without leaving contradictory "photograph" wording.
+- `src_prompt` is unused when `lam = 0.0` (keep a brief 1-sentence summary of `<Picture 1>`).
+"""
+
+H3_V2_EXTRA = """
+V2 PROFILE EXTENSIONS (optional):
+- Additional `region_mode` options: `"head_soft_mask"`, `"person_soft_mask"`, `"bg_only_keep_person"` with normalized `mask_box=[x1, y1, x2, y2]` (`preserve_box` and `use_style_ref_color` are ignored on H3; leave `preserve_box=[]`, `use_style_ref_color=false`, `style_ref_prompt=""`).
+- Pre-loaded NPR helpers (`style_filters as sf`) are available inside `edit_image(img)` if needed for stylized code blueprints.
+"""
+
+
 def get_knob_guide(backbone: str, profile: str) -> str:
     prof = TI2I_BACKBONE_PROFILES[backbone]
+    if backbone == "h3":
+        return H3_GUIDE + (H3_V2_EXTRA if profile == "v2" else "")
     if profile == "v2":
         return V2_GUIDE.format(bb_label=prof["label"], steps=prof["steps"])
     if backbone == "longcat":
@@ -433,6 +514,12 @@ def build_plan_prompt(
         if profile == "v2"
         else "PIL (Image, ImageDraw, ImageFilter, ImageEnhance, ImageOps), numpy as np, cv2, math, colorsys, random"
     )
+    if backbone == "h3":
+        step2_rule = (
+            "2. Choose `(mode, start_step, beta)` (`lam = 0.0` and `tar_cfg = 1.0` are FIXED on H3) and a rich Context-IR `tar_prompt` referencing `<Picture 1>` (and `<Picture 2>` when `start_step == 0` and `beta > 0`)."
+        )
+    else:
+        step2_rule = "2. Choose `(mode, start_step, lam, tar_cfg, beta)` and parallel contrastive prompts `(src_prompt, tar_prompt)`."
     return f"""You are the Round-0 visual planner, prompt engineer, and pixel-code engineer for a closed-loop image editing agent on {bb_label}.
 
 ATTACHED IMAGES:
@@ -450,7 +537,7 @@ INITIAL `edit_image.py` (first 3500 chars):
 
 REASON FROM FIRST PRINCIPLES FOR ROUND 1 (`plan_note` FIRST):
 1. Choose the appropriate `region_mode` (and normalized `[x1, y1, x2, y2]` boxes if applicable).
-2. Choose `(mode, start_step, lam, tar_cfg, beta)` and parallel contrastive prompts `(src_prompt, tar_prompt)`.
+{step2_rule}
 3. Decide whether to author/upgrade the 2D code draft (`upgrade_initial_code`, `code_plan`, `new_code`):
    - Author clean pixel code when 2D geometry, masks, typography, color shifts, or `sf.*` NPR style priors provide strong spatial/tonal guidance (or standalone `code_only` quality).
    - Set `beta = 0.0`, `upgrade_initial_code = false`, `code_plan = ""`, `new_code = ""` when 2D overlays would hurt natural photorealistic synthesis (e.g., subtle portrait expression/lighting edits).
@@ -482,6 +569,15 @@ def build_review_prompt(
         for h in history
     )
     extra_libs = ", skimage, scipy, style_filters as sf (`sf` is pre-loaded)" if profile == "v2" else ""
+    h3_diag = (
+        "\nH3-SPECIFIC DIAGNOSIS:\n"
+        "- `tar_cfg = 1.0` and `lam = 0.0` are FIXED on H3 — never waste a round changing `tar_cfg` or `lam`.\n"
+        "- If H3 under-applied the edit or missed spatial layout -> rewrite `tar_prompt` with explicit `<Picture 1>` Context-IR detail, OR switch to Dual-Reference (`REVISE_CODE_AND_RERUN` with `start_step = 0, beta = 1.0`) referencing `<Picture 2>`.\n"
+        "- If H3 nailed the edit overall but drifted an untouched face/text/background -> use `CHAIN_CODE_ON_OUTPUT` (`mode = \"code_only\"`) with `ORIG_IMG` to restore untouched pixels losslessly.\n"
+        "- If Dual-Reference copied crude 2D artifacts from `<Picture 2>` -> either refine `new_code` or set `beta = 0.0, start_step = 0` so H3 conditions only on `<Picture 1>` + rich Context-IR `tar_prompt`.\n"
+        if backbone == "h3"
+        else ""
+    )
     return f"""You are a visual editing critic performing closed-loop refinement (Round {round_idx} of {max_rounds}) on {bb_label}.
 
 ATTACHED IMAGES (in exact order):
@@ -504,7 +600,7 @@ CURRENT `edit_image.py` (first 3500 chars):
 ```python
 {cur_code[:3500]}
 ```
-{guide}
+{guide}{h3_diag}
 
 DIAGNOSIS & CAUSAL ACTION:
 Judge Image 3 strictly against Image 1 and "{instruction}":
