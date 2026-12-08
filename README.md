@@ -6,6 +6,8 @@
   <a href="https://hongyang-du.github.io/">Hongyang Du</a><sup>1,2*</sup>,
   <a href="https://yunfeixie233.github.io/">Yunfei Xie</a><sup>3*</sup>,
   <a href="https://jornywan.github.io/">Cheng Wan</a><sup>4</sup>,
+  Xiaoyan Cong<sup>2</sup>,
+  Shihang Gui<sup>2</sup>,
   <a href="https://zhaoshitian.github.io/">Shitian Zhao</a><sup>3</sup>,
   <a href="https://vitorguizilini.github.io/">Vitor Guizilini</a><sup>5</sup>,
   <a href="https://weichen582.github.io/">Chen Wei</a><sup>3†</sup>,
@@ -121,7 +123,7 @@ code-as-pixels check
 | `flux` | [`black-forest-labs/FLUX.1-dev`](https://huggingface.co/black-forest-labs/FLUX.1-dev) | T2I, TI2I | 1024 px / 50 (T2I), 28 (TI2I) | ~32 GB *(T5 auto-offloaded)* | Gated (`HF_TOKEN`) |
 | `qwen` | [`Qwen/Qwen-Image`](https://huggingface.co/Qwen/Qwen-Image) | T2I, TI2I | 1024 px / 50 (T2I), 40 (TI2I) | 48 GB *(auto swap)* or 80 GB | Public |
 | `longcat` | [`meituan-longcat/LongCat-Image`](https://huggingface.co/meituan-longcat/LongCat-Image) | T2I, TI2I | 1024 px / 50 (T2I), 40 (TI2I) | ~32 GB *(auto swap <36 GB)* | Public |
-| `h3` | [`MiniMaxAI/MiniMax-H3-Image`](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) | TI2I | 2048 px / 6 (PDD distilled) | 2×80 GB *(zero offload)* or 1×80 GB *(auto swap)* | Public *(diffusers main + transformers>=5)* |
+| `h3` | [`MiniMaxAI/MiniMax-H3-Image`](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) | T2I, TI2I | 2048 px / 6 (PDD distilled) | 2×80 GB *(zero offload)* or 1×80 GB *(auto swap)* | Public *(diffusers main + transformers>=5)* |
 
 > **Low-VRAM auto-swapping:** `QwenImageBackbone` (< 65 GB VRAM), `LongCatImageBackbone` (< 36 GB VRAM), and `MiniMaxH3ImageBackbone` (< 145 GB on 1 GPU; auto 2-GPU split when >= 2 GPUs are visible) automatically swap `text_encoder` and `transformer` at the component level. Set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` on 48 GB GPUs. For `--backbone h3`, install `diffusers` from git main and `transformers>=5.0.0`.
 
@@ -248,33 +250,66 @@ wait
 
 ---
 
-## Benchmark Summary (with `flowedit_fresh`)
+## Benchmark Summary (14 Public Benchmarks)
 
-### Text-to-Image (8 Benchmarks)
+All evaluations use **GPT-6.2 Sol (medium reasoning)** as the vision-language coding agent over frozen open-weight generators without editing fine-tuning.
 
-| Model | GenEval | GenEval 2 | DPG | GenAI | CVTG-2K | OneIG-EN | WISE | BizGenEval | Average |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| *GPT-Image-2 (closed, ref.)* | *89.00* | *81.00* | *85.98* | *88.83* | *90.03* | *51.60* | *82.60* | *83.2* | *81.53* |
-| *Nano-Banana-Pro (closed, ref.)* | *78.06* | *59.00* | *87.16* | *87.08* | *77.90* | *58.30* | *87.60* | *76.7* | *76.48* |
-| *Nano-Banana (closed, ref.)* | *75.40* | *44.60* | *---* | *---* | *73.64* | *55.00* | *---* | *---* | *---* |
-| FLUX.1-dev *(base)* | 67.79 | 22.72 | 83.81 | 74.34 | 50.90 | 44.68 | 44.90 | 0.2 | 48.67 |
-| **Code-as-Pixels (`FLUX.1-dev`)** | 80.87 | 68.05 | 84.56 | 82.30 | 78.82 | 54.91 | 74.50 | **43.7** | 70.96 |
-| Qwen-Image *(base)* | 86.92 | 41.18 | **88.99** | 80.46 | 83.32 | 53.74 | 54.70 | 2.6 | 61.49 |
-| **Code-as-Pixels (`Qwen-Image`)** | **88.79** | **77.98** | 88.86 | **85.51** | 86.77 | **56.35** | 74.90 | 34.9 | **74.26** |
-| LongCat-Image *(base)* | 75.74 | 31.40 | 86.82 | 81.11 | 85.87 | 51.33 | 60.00 | 1.2 | 59.18 |
-| **Code-as-Pixels (`LongCat-Image`)** | 84.01 | 72.35 | 86.79 | 85.04 | **88.09** | 55.58 | **76.30** | 43.0 | 73.90 |
+<p align="center">
+  <img src="assets/teaser_results.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks" width="960"/>
+</p>
 
-### Instruction-Guided Image Editing (4 Benchmarks, Unified 14-Model GEditBench v2 Arena)
+### Text-to-Image Generation (7 Benchmarks)
+
+| Model | GenEval | GenEval 2 | DPG | GenAI | CVTG-2K | OneIG | WISE | Average |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| *GPT-Image-2 (closed, ref.)* | **89.00** | **81.00** | 85.98 | **88.83** | **90.03** | 51.60 | <u>82.60</u> | **81.29** |
+| *Nano-Banana-Pro (closed, ref.)* | 78.06 | 59.00 | 87.16 | <u>87.08</u> | 77.90 | **58.30** | **87.60** | 76.44 |
+| *Nano-Banana (closed, ref.)* | 75.40 | 44.60 | --- | --- | 73.64 | 55.00 | --- | --- |
+| FLUX.1-dev *(base)* | 67.79 | 22.72 | 83.81 | 74.34 | 50.90 | 44.68 | 44.90 | 55.59 |
+| **Code as Pixels (`FLUX.1-dev`)** | 80.87 | 68.05 | 84.56 | 82.30 | 78.82 | 54.91 | 74.50 | 74.86 *(+19.27)* |
+| MiniMax-H3-Image *(base)* | 71.58 | 28.19 | 84.91 | 77.28 | 80.88 | 56.23 | 46.00 | 63.58 |
+| **Code as Pixels (`MiniMax-H3-Image`)** | 80.53 | 72.47 | 85.29 | 83.86 | 83.91 | <u>57.41</u> | 77.00 | 77.21 *(+13.63)* |
+| LongCat-Image *(base)* | 75.74 | 31.40 | 86.82 | 81.11 | 85.87 | 51.33 | 60.00 | 67.47 |
+| **Code as Pixels (`LongCat-Image`)** | 84.01 | 72.35 | 86.79 | 85.04 | <u>88.09</u> | 55.58 | 76.30 | 78.31 *(+10.84)* |
+| Qwen-Image *(base)* | 86.92 | 41.18 | **88.99** | 80.46 | 83.32 | 53.74 | 54.70 | 69.90 |
+| **Code as Pixels (`Qwen-Image`)** | <u>88.79</u> | <u>77.98</u> | <u>88.86</u> | 85.51 | 86.77 | 56.35 | 74.90 | <u>79.88</u> *(+9.98)* |
+
+### Single-Turn Image Editing (4 Benchmarks, Unified 18-Model GEditBench v2 Arena)
 
 | Model | GEditBench v2 Elo / Win% | RISEBench++ Acc / Score% | ImgEdit Macro / Micro | GEdit-Bench v1 $Q_O$ |
 | :--- | :---: | :---: | :---: | :---: |
-| LongCat-Image-Edit *(fine-tuned)* | 1065.5 / 59.1% | 9.30 / 48.08 | **3.980 / 4.042** | 7.091 |
-| Qwen-Image-Edit *(fine-tuned)* | 1061.7 / 58.6% | 11.70 / 48.98 | 3.883 / 3.885 | **7.100** |
-| *Nano-Banana (closed, same judges)* | *1090.1 / 62.6%* | *23.50 / 64.58* | *3.979 / 4.006* | *6.447* |
-| Code edit only *(GPT-6.2 Sol, medium)* | 1049.1 / 56.8% | 31.60 / 70.58 | 3.243 / 3.217 | 6.056 |
-| **Code-as-Pixels (`FLUX.1-dev`)** | 1076.7 / 60.7% | 34.70 / 74.76 | 3.769 / 3.780 | 6.611 |
-| **Code-as-Pixels (`Qwen-Image`)** | 1079.7 / 61.1% | **36.70 / 76.87** | 3.800 / 3.822 | 6.885 |
-| **Code-as-Pixels (`LongCat-Image`)** | **1095.0 / 63.2%** | 36.60 / 75.78 | 3.942 / 4.015 | 6.892 |
+| *GPT-Image-2 (closed, same judges)* | 1099.2 / 63.5% | 31.90 / 69.00 | **4.074 / 4.127** | 7.077 |
+| *Nano-Banana-2 (closed, same judges)* | <u>1106.1 / 64.4%</u> | 29.80 / 70.64 | <u>4.040 / 4.105</u> | 6.962 |
+| *Nano-Banana (closed, same judges)* | 1060.7 / 58.2% | 23.50 / 64.58 | 3.979 / 4.006 | 6.447 |
+| MiniMax-H3-Image *(fine-tuned)* | 1057.5 / 57.8% | 13.60 / 51.88 | 3.757 / 3.811 | 6.433 |
+| LongCat-Image-Edit *(fine-tuned)* | 1033.9 / 54.5% | 9.30 / 48.08 | 3.980 / 4.042 | <u>7.091</u> |
+| Qwen-Image-Edit *(fine-tuned)* | 1031.1 / 54.1% | 11.70 / 48.98 | 3.883 / 3.885 | **7.100** |
+| Code edit only *(GPT-6.2 Sol, medium)* | 1027.4 / 53.6% | 31.60 / 70.58 | 3.243 / 3.217 | 6.056 |
+| **Code as Pixels (`FLUX.1-dev`)** | 1047.0 / 56.3% | 34.70 / 74.76 | 3.769 / 3.780 | 6.611 |
+| **Code as Pixels (`Qwen-Image`)** | 1049.5 / 56.7% | <u>36.70 / 76.87</u> | 3.800 / 3.822 | 6.885 |
+| **Code as Pixels (`LongCat-Image`)** | 1065.1 / 58.9% | 36.60 / 75.78 | 3.942 / 4.015 | 6.892 |
+| **Code as Pixels (`MiniMax-H3-Image`)** | **1126.2 / 67.1%** | **42.00 / 79.46** | 3.972 / 4.007 | 7.006 |
+
+### Multi-Session Image Editing (3 Benchmarks, Zero Multi-Turn Training)
+
+| Model | LME SR@5 | LME SR@10 | MSE SR@5 | EdiVal SR@3 | EdiVal Obj-DINO | EdiVal Bg-DINO |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| *GPT-Image-2 (closed)* | **100.0** | **99.0** | **97.0** | 37.06 | 84.76 | 94.64 |
+| *Nano-Banana-2 (closed)* | <u>99.0</u> | 92.0 | 89.0 | 38.61 | 85.25 | 91.97 |
+| *Nano-Banana (closed)* | 66.0 | 51.0 | 89.0 | 35.35 | 84.38 | 94.58 |
+| LongCat-Image-Edit *(recursive)* | 32.0 | 1.0 | 22.0 | 28.67 | 75.55 | 88.85 |
+| Qwen-Image-Edit-2511 *(recursive)* | 44.0 | 7.0 | 38.0 | 34.62 | 71.98 | 90.72 |
+| MT-OPSD *(multi-turn FT)* | 92.0 | 55.0 | 75.0 | 31.29 | 73.34 | 89.94 |
+| MT-Forcing *(multi-turn FT)* | **100.0** | 83.0 | <u>90.0</u> | <u>38.99</u> | 82.99 | 92.66 |
+| **Code as Pixels (`FLUX.1-dev`)** | 96.0 | 90.0 | 79.0 | **40.03** | **90.64** | 95.93 |
+| **Code as Pixels (`Qwen-Image`)** | 98.0 | <u>98.0</u> | 85.0 | 37.24 | <u>90.02</u> | <u>96.34</u> |
+| **Code as Pixels (`LongCat-Image`)** | <u>99.0</u> | 92.0 | 88.0 | 37.94 | 89.99 | **96.56** |
+
+### Qualitative Comparisons
+
+<p align="center">
+  <img src="assets/qual_compare.png" alt="Qualitative comparisons across text-to-image generation, single-turn image editing, and 10-turn multi-session editing" width="960"/>
+</p>
 
 ---
 
@@ -298,4 +333,4 @@ code_as_pixels/
 
 ## License
 
-Released under the [MIT License](LICENSE). Pretrained diffusion backbones (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`) and evaluation benchmarks remain subject to their respective licenses.
+Released under the [MIT License](LICENSE). Pretrained diffusion backbones (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`, `MiniMax-H3-Image`) and evaluation benchmarks remain subject to their respective licenses.
