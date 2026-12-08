@@ -2324,10 +2324,10 @@ const lb = { items: [], idx: 0 };
 // open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev);
 // closed (closed models: listed apart, and ranked only in a table where they were scored by the same judges as the rest).
 const BENCH_MODELS = {
-  h3: ["Code as Pixels, MiniMax-H3-Image", "ours", "Ours, MiniMax-H3"],
-  qwen: ["Code as Pixels, Qwen-Image", "ours", "Ours, Qwen-Image"],
-  flux: ["Code as Pixels, FLUX.1-dev", "ours", "Ours, FLUX.1-dev"],
-  lcat: ["Code as Pixels, LongCat-Image", "ours", "Ours, LongCat-Image"],
+  h3: ["Code as Pixels (MiniMax-H3-Image)", "ours", "Code as Pixels (MiniMax-H3)"],
+  qwen: ["Code as Pixels (Qwen-Image)", "ours", "Code as Pixels (Qwen)"],
+  flux: ["Code as Pixels (FLUX.1-dev)", "ours", "Code as Pixels (FLUX.1)"],
+  lcat: ["Code as Pixels (LongCat-Image)", "ours", "Code as Pixels (LongCat)"],
   code: ["Code edit only (GPT\u20116.2\u00a0Sol)", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
   h30: ["MiniMax-H3-Image alone", "open"],
   qwen0: ["Qwen-Image alone", "open"],
@@ -2603,7 +2603,7 @@ function benchTop() {
 // colour of ours on it. A kind in place of a model stands for every model of that kind in the table, as one outline: on
 // each axis, the best score among them. With groups set the legend keeps the table's groups. The colours are checked pair by pair for readers with
 // and without colour vision deficiency; n is the neutral, for a model that is neither ours nor closed.
-const RADAR_HUE = { a: "#0071e3", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "#9c36b5", f: "#12805c", n: "#4f565e" };
+const RADAR_HUE = { a: "#1d5fd6", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "#9c36b5", f: "#12805c", n: "#4f565e" };
 const RADAR = {
   t2i: {
     fig: "radarT2i",
