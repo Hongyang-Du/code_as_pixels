@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Code as Pixels: Language Model Programs for Better Image Diffusion</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=e03a418ae3">
+<link rel="stylesheet" href="styles.css?v=0d00e15bd6">
 </head>
 <body>
 
@@ -14,7 +14,7 @@
   <div class="nav-links" id="navLinks">
     <a href="#how" hidden>Pipeline</a>
     <a href="#mix" hidden>Sampler</a>
-    <a href="#caps" hidden>Capabilities</a><a href="#bench" hidden>Benchmarks</a><a href="#h3Showcase" hidden>MiniMax-H3</a>
+    <a href="#caps" hidden>Capabilities</a><a href="#bench" hidden>Benchmarks</a>
     <a href="#examples">Examples</a>
   </div>
   <a class="pill ink" id="ghBtn" href="https://github.com/Hongyang-Du/code_as_pixels" target="_blank" rel="noopener">
@@ -161,21 +161,6 @@
     </div>
   </section>
 
-  <section class="h3s wrap" id="h3Showcase" hidden>
-    <h2 class="hl-head">MiniMax-H3-Image: standalone vs. Code as Pixels</h2>
-    <p class="lede">Cases where standalone MiniMax-H3-Image fails on physics, counting, layout, text, or reasoning, and Code as Pixels repairs them with the exact same frozen backbone.</p>
-    <div class="h3s-block">
-      <h3 class="bench-h">Text to image</h3>
-      <p class="bench-cap">Matched-seed MiniMax-H3-Image alone versus Code as Pixels (MiniMax-H3-Image)</p>
-      <div class="h3s-grid" id="h3T2iGrid"></div>
-    </div>
-    <div class="h3s-block">
-      <h3 class="bench-h">Single-turn image editing</h3>
-      <p class="bench-cap">Source image, standalone MiniMax-H3-Image failure, and Code as Pixels (MiniMax-H3-Image)</p>
-      <div class="h3s-grid" id="h3Ti2iGrid"></div>
-    </div>
-  </section>
-
   <section class="hero" id="examples">
     <div class="bb-filter">
       <div class="fseg bb-seg" id="taskSeg" role="group" aria-label="Task" hidden>
@@ -189,6 +174,7 @@
         <button type="button" data-bb="flux" aria-pressed="false">FLUX.1-dev</button>
         <button type="button" data-bb="qwen" aria-pressed="false">Qwen-Image</button>
         <button type="button" data-bb="longcat" aria-pressed="false">LongCat-Image</button>
+        <button type="button" data-bb="h3" aria-pressed="false">MiniMax-H3-Image</button>
       </div>
     </div>
     <div class="bb-filter" id="liveBbWrap" hidden>
@@ -196,6 +182,7 @@
         <button type="button" data-live-bb="flux" aria-pressed="true">FLUX.1-dev</button>
         <button type="button" data-live-bb="qwen" aria-pressed="false">Qwen-Image</button>
         <button type="button" data-live-bb="longcat" aria-pressed="false">LongCat-Image</button>
+        <button type="button" data-live-bb="h3" aria-pressed="false">MiniMax-H3-Image</button>
       </div>
     </div>
     <div class="cases" id="cases" hidden></div>
@@ -346,6 +333,6 @@
 </dialog>
 
 <script>window.__CAP_STATIC_SITE__ = "./data";</script>
-<script src="app.js?v=664ac66ccc" defer></script>
+<script src="app.js?v=b0823e0035" defer></script>
 </body>
 </html>

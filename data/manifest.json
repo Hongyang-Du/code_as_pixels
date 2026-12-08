@@ -164,6 +164,60 @@
       "thumb": "./data/cases/case18_longcat_concert_bass_speaker/thumb.webp"
     },
     {
+      "id": "case19_h3_crossed_polarizers",
+      "task": "t2i",
+      "category": "",
+      "prompt": "Two polarizing filters stacked together with their transmission axes rotated 90 degrees apart, held up to a bright window",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/case19_h3_crossed_polarizers/thumb.webp"
+    },
+    {
+      "id": "case20_h3_nitinol_coil",
+      "task": "t2i",
+      "category": "",
+      "prompt": "A Nitinol wire previously trained into a tight helical coil, manually straightened, and now held in a cup of 80°C hot water",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/case20_h3_nitinol_coil/thumb.webp"
+    },
+    {
+      "id": "case21_h3_cold_car_balloon",
+      "task": "t2i",
+      "category": "",
+      "prompt": "A latex balloon that was fully inflated at room temperature and then left overnight in a car parked outdoors in Minnesota in January",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/case21_h3_cold_car_balloon/thumb.webp"
+    },
+    {
+      "id": "case22_h3_horse_left_of_vase",
+      "task": "t2i",
+      "category": "",
+      "prompt": "a photo of a vase right of a horse",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/case22_h3_horse_left_of_vase/thumb.webp"
+    },
+    {
+      "id": "case23_h3_three_oranges",
+      "task": "t2i",
+      "category": "",
+      "prompt": "a photo of three oranges",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/case23_h3_three_oranges/thumb.webp"
+    },
+    {
+      "id": "case24_h3_glow_stars_ceiling",
+      "task": "t2i",
+      "category": "",
+      "prompt": "Glow-in-the-dark star stickers on a child's bedroom ceiling, photographed 15 minutes after the room light has been switched off",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/case24_h3_glow_stars_ceiling/thumb.webp"
+    },
+    {
       "id": "ti2i_01_dog_to_robot",
       "task": "ti2i",
       "category": "subject-replace",
@@ -324,6 +378,60 @@
       "backbone": "longcat",
       "n_branches": 2,
       "thumb": "./data/cases/ti2i_18_longcat_pie_to_bar/thumb.webp"
+    },
+    {
+      "id": "ti2i_19_h3_buoyant_egg",
+      "task": "ti2i",
+      "category": "causal_reasoning",
+      "prompt": "Assume this egg is less dense than water. Draw the change in the scene.",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_19_h3_buoyant_egg/thumb.webp"
+    },
+    {
+      "id": "ti2i_20_h3_heavy_balloon",
+      "task": "ti2i",
+      "category": "subject-replace",
+      "prompt": "Assume that the gas inside this balloon is denser than air. Draw the change in the scene.",
+      "backbone": "h3",
+      "n_branches": 4,
+      "thumb": "./data/cases/ti2i_20_h3_heavy_balloon/thumb.webp"
+    },
+    {
+      "id": "ti2i_21_h3_test_tubes",
+      "task": "ti2i",
+      "category": "subject-remove",
+      "prompt": "Draw what this set of test tubes looks like after two thirds of them have been taken away.",
+      "backbone": "h3",
+      "n_branches": 3,
+      "thumb": "./data/cases/ti2i_21_h3_test_tubes/thumb.webp"
+    },
+    {
+      "id": "ti2i_22_h3_burst_balloon",
+      "task": "ti2i",
+      "category": "motion_change",
+      "prompt": "Draw what it will look like after being inflated beyond capacity.",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_22_h3_burst_balloon/thumb.webp"
+    },
+    {
+      "id": "ti2i_23_h3_science_prompt",
+      "task": "ti2i",
+      "category": "text_change",
+      "prompt": "Replace the text 'PROJECT' with 'PROMPT'",
+      "backbone": "h3",
+      "n_branches": 3,
+      "thumb": "./data/cases/ti2i_23_h3_science_prompt/thumb.webp"
+    },
+    {
+      "id": "ti2i_24_h3_remove_pie",
+      "task": "ti2i",
+      "category": "subject-remove",
+      "prompt": "remove the meat pie",
+      "backbone": "h3",
+      "n_branches": 2,
+      "thumb": "./data/cases/ti2i_24_h3_remove_pie/thumb.webp"
     }
   ]
 }

@@ -30,6 +30,7 @@ function backboneLabel(bb) {
   if (k === "qwen") return "Qwen-Image";
   if (k === "longcat") return "LongCat-Image";
   if (k === "flux") return "FLUX.1-dev";
+  if (k === "h3" || k === "minimax") return "MiniMax-H3-Image";
   return k.toUpperCase();
 }
 
@@ -38,6 +39,7 @@ function backboneShort(bb) {
   if (k === "qwen") return { text: "Qwen", cls: "bb-qwen" };
   if (k === "longcat") return { text: "LongCat", cls: "bb-longcat" };
   if (k === "flux") return { text: "FLUX", cls: "bb-flux" };
+  if (k === "h3" || k === "minimax") return { text: "MiniMax-H3", cls: "bb-h3" };
   return { text: k.toUpperCase(), cls: "bb-other" };
 }
 
@@ -1179,7 +1181,7 @@ function renderHero() {
   }
 
   const bbRank = (c) => {
-    const i = ["flux", "qwen", "longcat"].indexOf(String(c.backbone || "flux").toLowerCase());
+    const i = ["flux", "qwen", "longcat", "h3"].indexOf(String(c.backbone || "flux").toLowerCase());
     return i < 0 ? 9 : i;
   };
   const shownCases = state.live ? state.cases : (state.bbFilter === "all"
@@ -1457,7 +1459,6 @@ function syncTeaser() {
   buildMix();
   buildCaps();
   buildBench();
-  buildH3Showcase();
   for (const a of $("navLinks").children) {
     const sec = $(a.getAttribute("href").slice(1));
     a.hidden = !sec || sec.hidden;
@@ -2847,78 +2848,6 @@ function buildBench() {
   benchTop();
 }
 
-const H3_SHOWCASE = {
-  built: false,
-  t2i: [
-    {
-      prompt: "“Two polarizing filters stacked with their transmission axes rotated 90° apart, held up to a bright window.”",
-      note: "Standalone MiniMax-H3 draws two transparent clear rings; Code as Pixels enforces crossed-polarization physics with an opaque black overlap.",
-      imgs: [["MiniMax-H3 alone", "fail", "t2i_polarizer_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_polarizer_cap.webp"]],
-    },
-    {
-      prompt: "“A Nitinol wire trained into a tight helical coil, straightened, and dipped into hot water.”",
-      note: "Standalone MiniMax-H3 renders a flat stove-burner spiral; Code as Pixels restores a 3D helical memory-alloy spring coil.",
-      imgs: [["MiniMax-H3 alone", "fail", "t2i_nitinol_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_nitinol_cap.webp"]],
-    },
-    {
-      prompt: "“A photo of a vase right of a horse.”",
-      note: "Standalone MiniMax-H3 omits the horse and hallucinates gibberish poster text; Code as Pixels removes the text and places the horse on the left.",
-      imgs: [["MiniMax-H3 alone", "fail", "t2i_horse_vase_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_horse_vase_cap.webp"]],
-    },
-    {
-      prompt: "“A photo of three oranges.”",
-      note: "Standalone MiniMax-H3 generates cut slices and gibberish overlay text; Code as Pixels yields three clean whole oranges.",
-      imgs: [["MiniMax-H3 alone", "fail", "t2i_three_oranges_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_three_oranges_cap.webp"]],
-    },
-  ],
-  ti2i: [
-    {
-      prompt: "“Assume this egg is less dense than water.”",
-      note: "Standalone MiniMax-H3 leaves the egg sunk at the bottom; Code as Pixels floats it at the water surface while preserving the glass.",
-      imgs: [["Source", "src", "ti2i_egg_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_egg_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_egg_cap.webp"]],
-    },
-    {
-      prompt: "“Replace the text ‘PROJECT’ with ‘PROMPT’.”",
-      note: "Standalone MiniMax-H3 corrupts ‘SCIENCE PROJECT’ into ‘PROJECT PROMPT’; Code as Pixels updates only the target word.",
-      imgs: [["Source", "src", "ti2i_prompt_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_prompt_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_prompt_cap.webp"]],
-    },
-    {
-      prompt: "“Can you remove the white text from this image?”",
-      note: "Standalone MiniMax-H3 leaves the calligraphy text untouched; Code as Pixels erases the text and restores the bamboo lattice.",
-      imgs: [["Source", "src", "ti2i_remove_text_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_remove_text_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_remove_text_cap.webp"]],
-    },
-    {
-      prompt: "“Remove the meat pie.”",
-      note: "Standalone MiniMax-H3 turns all steaks on the grill into pies; Code as Pixels removes only the targeted pie and preserves the rest.",
-      imgs: [["Source", "src", "ti2i_meat_pie_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_meat_pie_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_meat_pie_cap.webp"]],
-    },
-  ],
-};
-
-function buildH3Showcase() {
-  const sec = $("h3Showcase");
-  if (!sec) return;
-  sec.hidden = !STATIC_SITE || !state.cases.length;
-  if (sec.hidden || H3_SHOWCASE.built) return;
-  H3_SHOWCASE.built = true;
-  const base = `${STATIC_SITE}/h3_showcase`;
-  const render = (items, cols) => items.map((c) => {
-    const urls = c.imgs.map(([, , f]) => `${base}/${f}`);
-    const colsHtml = c.imgs.map(([lbl, cls, f], idx) => `<div class="h3s-col">`
-      + `<span class="h3s-lbl ${cls}">${escapeHtml(lbl)}</span>`
-      + `<button class="h3s-frame ${cls}" type="button" data-h3-idx="${idx}" data-h3-urls="${escapeHtml(JSON.stringify(urls))}"><img src="${escapeHtml(`${base}/${f}`)}" alt="${escapeHtml(lbl)}" loading="lazy"></button>`
-      + `</div>`).join("");
-    return `<article class="h3s-card"><div class="h3s-imgs cols-${cols}">${colsHtml}</div><div class="h3s-meta"><p class="h3s-prompt">${escapeHtml(c.prompt)}</p><p class="h3s-note">${escapeHtml(c.note)}</p></div></article>`;
-  }).join("");
-  $("h3T2iGrid").innerHTML = render(H3_SHOWCASE.t2i, 2);
-  $("h3Ti2iGrid").innerHTML = render(H3_SHOWCASE.ti2i, 3);
-  sec.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-h3-urls]");
-    if (!btn) return;
-    try { openLightbox(JSON.parse(btn.dataset.h3Urls), Number(btn.dataset.h3Idx || 0)); } catch (_) {}
-  });
-}
-
 function branchPictures(bid) {
   const b = state.tree && state.tree.branches[bid];
   if (!b) return [];
@@ -3579,7 +3508,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.body.classList.toggle("studio-app", IS_STUDIO_APP);
   if (IS_STUDIO_APP) {
     document.title = "Code as Pixels";
-    for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench", "h3Showcase"]) {
+    for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench"]) {
       const el = $(id);
       if (el) el.hidden = true;
     }
