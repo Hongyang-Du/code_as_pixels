@@ -1878,8 +1878,12 @@ def import_ti2i_trace_to_tree(trace_dir: str | Path, out_dir: str | Path) -> Pat
         trace.get("backbone")
         or ("longcat" if "longcat" in str(src).lower() else ("qwen" if "qwen" in str(src).lower() else "flux"))
     )
-    T = 40 if backbone in ("qwen", "longcat") else 28
-    sigmas = [round(1.0 - k / T, 4) for k in range(T + 1)]
+    if backbone == "h3":
+        T = int(trace.get("steps") or 6)
+        sigmas = [1.0, 0.9675, 0.8875, 0.75, 0.5328, 0.232, 0.0] if T == 6 else [round(1.0 - k / T, 4) for k in range(T + 1)]
+    else:
+        T = int(trace.get("steps") or (40 if backbone in ("qwen", "longcat") else 28))
+        sigmas = [round(1.0 - k / T, 4) for k in range(T + 1)]
 
     rel_src = _copy_if(src / "source.png", "branches/b0/final.png")
     if rel_src is None:
@@ -1936,10 +1940,11 @@ def import_ti2i_trace_to_tree(trace_dir: str | Path, out_dir: str | Path) -> Pat
         start_step = int(cfg_d.get("start_step", T // 3))
         tar_cfg = float(cfg_d.get("tar_cfg", 5.5))
         # Position fork cleanly along the [0..T] rail
+        lo_s, hi_s = (1, max(1, T - 1)) if T <= 10 else (2, T - 4)
         if mode == "code_only":
-            edit_step = max(2, T - 4)
+            edit_step = hi_s
         else:
-            edit_step = max(2, min(T - 4, start_step))
+            edit_step = max(lo_s, min(hi_s, start_step))
 
         rel_draft = _copy_if(rdir / "draft.png", f"branches/{bid}/draft.png")
         rel_mask = _copy_if(rdir / "mask.png", f"branches/{bid}/mask.png")
