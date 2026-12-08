@@ -42,7 +42,7 @@
 </p>
 
 <a href="https://hongyang-du.github.io/code_as_pixels/">
-  <img src="assets/teaser.gif" alt="Code as Pixels teaser: coding agent writes Python to steer frozen FLUX.1-dev, Qwen-Image, and LongCat-Image alongside benchmark results" width="960"/>
+  <img src="assets/teaser_paper.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks including the 18-model GEditBench v2 arena" width="960"/>
 </a>
 
 <p>
@@ -253,10 +253,6 @@ wait
 ## Benchmark Summary (14 Public Benchmarks)
 
 All evaluations use **GPT-6.2 Sol (medium reasoning)** as the vision-language coding agent over frozen open-weight generators without editing fine-tuning.
-
-<p align="center">
-  <img src="assets/teaser_results.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks" width="960"/>
-</p>
 
 ### Text-to-Image Generation (7 Benchmarks)
 
