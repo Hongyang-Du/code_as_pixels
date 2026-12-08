@@ -2606,8 +2606,9 @@ function benchTop() {
 const RADAR_HUE = { a: "#0071e3", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "#9c36b5", f: "#12805c", n: "#4f565e" };
 const RADAR = {
   t2i: {
-    fig: "radarT2i", ticks: [20, 40, 60, 80],
+    fig: "radarT2i",
     axes: BENCH.t2i.cols.map(([name, , summary], c) => (summary ? null : [c, name, "", 0, 100])).filter(Boolean),
+    best: 1.0,
     groups: true,
     series: [["qwen", "a", true], ["qwen0", "a", true], ["lcat", "b", true], ["longcat0", "b", true], ["h3", "f", true], ["h30", "f", true], ["flux", "e", false], ["flux0", "e", false], ["gpt", "c", false], ["nano", "d", false]],
   },
@@ -2616,14 +2617,14 @@ const RADAR = {
     axes: [[1, "GEditBench v2", "wins, %", 0, 100, "GEdit v2"], [2, "RISEBench++", "accuracy, %", 0, 100, "RISE++"], [3, "RISEBench++", "score", 0, 100, "RISE++"],
       [4, "ImgEdit-Bench", "macro", 1, 5, "ImgEdit"], [5, "ImgEdit-Bench", "micro", 1, 5, "ImgEdit"], [6, "GEdit-Bench v1", "semantic", 0, 10, "GEdit v1"],
       [7, "GEdit-Bench v1", "quality", 0, 10, "GEdit v1"], [8, "GEdit-Bench v1", "overall", 0, 10, "GEdit v1"]],
-    best: 0.92,
+    best: 1.0,
     series: [["h3", "a", true], ["lcat", "b", true], ["qwen", "f", false], ["flux", "n", false], ["gpt", "c", true], ["nano2", "d", true], ["tuned", "e", true], ["free", "n", false]],
   },
   ms: {
     fig: "radarMs",
     axes: [[0, "LME-Bench", "SR@3, %", 0, 100, "LME@3"], [1, "LME-Bench", "SR@5, %", 0, 100, "LME@5"], [2, "LME-Bench", "SR@8, %", 0, 100, "LME@8"], [3, "LME-Bench", "SR@10, %", 0, 100, "LME@10"],
       [6, "MSE-Bench", "SR@5, %", 0, 100, "MSE@5"], [7, "EdiVal", "SR@3, %", 0, 100, "EdiVal@3"], [8, "EdiVal", "Obj-DINO", 0, 100, "Obj-DINO"], [9, "EdiVal", "Bg-DINO", 0, 100, "Bg-DINO"]],
-    best: 0.94,
+    best: 1.0,
     series: [["qwen", "a", true], ["lcat", "b", true], ["flux", "f", false], ["gpt", "c", true], ["nano2", "d", false], ["mt", "e", true], ["tuned", "n", true]],
   },
 };
@@ -2683,7 +2684,8 @@ function buildRadar(key, force) {
   const at = (i, f) => [cx + R * f * Math.cos(ang(i)), cy + R * f * Math.sin(ang(i))];
   const xy = (p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
   const shown = cfg.series.filter(([id]) => !radar.off[key].has(id));
-  const rim = cfg.axes.map(([c, , , lo, hi]) => (cfg.best ? lo + (Math.max(...cfg.series.map(([id]) => radarVal(key, id, c))) - lo) / cfg.best : hi));
+  const pool = shown.length ? shown : cfg.series;
+  const rim = cfg.axes.map(([c, , , lo, hi]) => (cfg.best ? lo + (Math.max(...pool.map(([id]) => radarVal(key, id, c))) - lo) / cfg.best : hi));
   const frac = (id, i) => {
     const [c, , , lo] = cfg.axes[i];
     return (radarVal(key, id, c) - lo) / (rim[i] - lo);
