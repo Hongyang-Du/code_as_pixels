@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Code as Pixels: Language Model Programs for Better Image Diffusion</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=f68f8f8f63">
+<link rel="stylesheet" href="styles.css?v=e03a418ae3">
 </head>
 <body>
 
@@ -14,7 +14,7 @@
   <div class="nav-links" id="navLinks">
     <a href="#how" hidden>Pipeline</a>
     <a href="#mix" hidden>Sampler</a>
-    <a href="#caps" hidden>Capabilities</a><a href="#bench" hidden>Benchmarks</a>
+    <a href="#caps" hidden>Capabilities</a><a href="#bench" hidden>Benchmarks</a><a href="#h3Showcase" hidden>MiniMax-H3</a>
     <a href="#examples">Examples</a>
   </div>
   <a class="pill ink" id="ghBtn" href="https://github.com/Hongyang-Du/code_as_pixels" target="_blank" rel="noopener">
@@ -35,7 +35,7 @@
 
   <section class="tz wrap" id="teaser" hidden>
     <h1 class="hx" data-len="l">Code as Pixels: Language Model Programs for Better Image Diffusion</h1>
-    <p class="tz-by"><a href="https://hongyang-du.github.io/" target="_blank" rel="noopener">Hongyang Du</a><sup>1,2*</sup>, <a href="https://yunfeixie233.github.io/" target="_blank" rel="noopener">Yunfei Xie</a><sup>3*</sup>, <a href="https://jornywan.github.io/" target="_blank" rel="noopener">Cheng Wan</a><sup>4</sup>, <a href="https://zhaoshitian.github.io/" target="_blank" rel="noopener">Shitian Zhao</a><sup>3</sup>, <a href="https://vitorguizilini.github.io/" target="_blank" rel="noopener">Vitor Guizilini</a><sup>5</sup>, <a href="https://weichen582.github.io/" target="_blank" rel="noopener">Chen Wei</a><sup>3†</sup>, <a href="https://jay-ye.github.io/" target="_blank" rel="noopener">Junjie Ye</a><sup>1†</sup>, <a href="https://yuewang.xyz/" target="_blank" rel="noopener">Yue Wang</a><sup>1†</sup></p>
+    <p class="tz-by"><a href="https://hongyang-du.github.io/" target="_blank" rel="noopener">Hongyang&nbsp;Du</a><sup>1,2*</sup>, <a href="https://yunfeixie233.github.io/" target="_blank" rel="noopener">Yunfei&nbsp;Xie</a><sup>3*</sup>, <a href="https://jornywan.github.io/" target="_blank" rel="noopener">Cheng&nbsp;Wan</a><sup>4</sup>, Xiaoyan&nbsp;Cong<sup>2</sup>, Shihang&nbsp;Gui<sup>2</sup>, <a href="https://zhaoshitian.github.io/" target="_blank" rel="noopener">Shitian&nbsp;Zhao</a><sup>3</sup>, <a href="https://vitorguizilini.github.io/" target="_blank" rel="noopener">Vitor&nbsp;Guizilini</a><sup>5</sup>, <a href="https://weichen582.github.io/" target="_blank" rel="noopener">Chen&nbsp;Wei</a><sup>3†</sup>, <a href="https://jay-ye.github.io/" target="_blank" rel="noopener">Junjie&nbsp;Ye</a><sup>1†</sup>, <a href="https://yuewang.xyz/" target="_blank" rel="noopener">Yue&nbsp;Wang</a><sup>1†</sup></p>
     <p class="tz-eq"><span><sup>1</sup>USC Physical Superintelligence Lab</span><span><sup>2</sup>Brown University</span><span><sup>3</sup>Rice University</span><span><sup>4</sup>Cornell University</span><span><sup>5</sup>Toyota Research Institute</span></p>
     <p class="tz-eq"><span><sup>*</sup>Equal contribution</span><span><sup>†</sup>Equal advising</span></p>
     <div class="tz-main">
@@ -65,7 +65,7 @@
     <div class="tz-res">
       <div class="tz-stats" id="tzStats"></div>
       <p class="tz-cap tz-cr"><b>Results</b><span>on public benchmarks</span></p>
-      <p class="fig-cap tz-res-desc">Code as Pixels is a training-free method that <b>outperforms open-source models</b>. It <b>beats Nano-Banana in image editing</b> and achieves large gains in text-to-image generation.</p>
+      <p class="fig-cap tz-res-desc">Code as Pixels is a training-free method that turns frozen open-weight generators into frontier editors. It <b>surpasses GPT-Image-2 and Nano-Banana-2 in image editing</b>, rivals proprietary models in text-to-image generation, and stays drift-free across 10-turn sessions.</p>
     </div>
     </div>
     <div class="bench-tip" id="benchTip" role="status"></div>
@@ -118,29 +118,61 @@
         <div class="rd-keys" id="radarT2iKeys" role="group" aria-label="Models drawn"></div>
       </figure>
       <figure class="rd">
-        <figcaption><h3>Image editing</h3></figcaption>
+        <figcaption><h3>Single-turn editing</h3></figcaption>
         <div class="rd-plot" id="radarTi2i"></div>
         <div class="rd-keys" id="radarTi2iKeys" role="group" aria-label="Models drawn"></div>
       </figure>
+      <figure class="rd rd-wide">
+        <figcaption><h3>Multi-session editing</h3></figcaption>
+        <div class="rd-plot" id="radarMs"></div>
+        <div class="rd-keys" id="radarMsKeys" role="group" aria-label="Models drawn"></div>
+      </figure>
     </div>
     <div class="bench-block">
-      <h3 class="bench-h">Text to image</h3>
+      <h3 class="bench-h">Text to image (7 benchmarks)</h3>
+      <p class="bench-cap">Single-round mid-trajectory code repair across four frozen open-weight backbones (GPT-6.2 Sol, medium reasoning)</p>
       <div class="bt-scroll" id="benchT2i"></div>
     </div>
     <div class="bench-block">
-      <h3 class="bench-h">Image editing</h3>
+      <h3 class="bench-h">Single-turn image editing (4 benchmarks, unified 18-model arena)</h3>
+      <p class="bench-cap">Up to three closed-loop rounds with early stopping; all 18 models scored under identical official judges</p>
       <div class="bt-scroll" id="benchTi2i"></div>
+    </div>
+    <div class="bench-block">
+      <h3 class="bench-h">Multi-session image editing (3 benchmarks)</h3>
+      <p class="bench-cap">Zero multi-turn training: preserving unmasked pixels prevents cumulative drift across 3, 5, and 10 turns</p>
+      <div class="bt-scroll" id="benchMs"></div>
     </div>
     <h2 class="hl-head bench-next">Ablations</h2>
     <div class="bench-block">
-      <h3 class="bench-h">Text to image</h3>
+      <h3 class="bench-h">Masking and unified velocity (&lambda;, &sigma;<sub>k</sub>)</h3>
+      <p class="bench-cap">GEdit-Bench v1 score (0 to 10) with frozen Qwen-Image on 606 samples</p>
+      <div class="bt-scroll" id="ablMask"></div>
+    </div>
+    <div class="bench-block">
+      <h3 class="bench-h">Text-to-image noise re-injection</h3>
       <p class="bench-cap">GenEval accuracy, %, with SD3.5-Medium, on 2,212 images</p>
       <div class="bt-scroll" id="ablT2i"></div>
     </div>
     <div class="bench-block">
-      <h3 class="bench-h">Image editing</h3>
-      <p class="bench-cap">GEdit-Bench score, 0 to 10, with FLUX.1-dev, on 606 samples</p>
+      <h3 class="bench-h">Image-editing component progression</h3>
+      <p class="bench-cap">GEdit-Bench v1 score, 0 to 10, with FLUX.1-dev, on 606 samples</p>
       <div class="bt-scroll" id="ablTi2i"></div>
+    </div>
+  </section>
+
+  <section class="h3s wrap" id="h3Showcase" hidden>
+    <h2 class="hl-head">MiniMax-H3-Image: standalone vs. Code as Pixels</h2>
+    <p class="lede">Cases where standalone MiniMax-H3-Image fails on physics, counting, layout, text, or reasoning, and Code as Pixels repairs them with the exact same frozen backbone.</p>
+    <div class="h3s-block">
+      <h3 class="bench-h">Text to image</h3>
+      <p class="bench-cap">Matched-seed MiniMax-H3-Image alone versus Code as Pixels (MiniMax-H3-Image)</p>
+      <div class="h3s-grid" id="h3T2iGrid"></div>
+    </div>
+    <div class="h3s-block">
+      <h3 class="bench-h">Single-turn image editing</h3>
+      <p class="bench-cap">Source image, standalone MiniMax-H3-Image failure, and Code as Pixels (MiniMax-H3-Image)</p>
+      <div class="h3s-grid" id="h3Ti2iGrid"></div>
     </div>
   </section>
 
@@ -314,6 +346,6 @@
 </dialog>
 
 <script>window.__CAP_STATIC_SITE__ = "./data";</script>
-<script src="app.js?v=c4727abc1b" defer></script>
+<script src="app.js?v=664ac66ccc" defer></script>
 </body>
 </html>

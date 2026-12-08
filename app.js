@@ -1457,6 +1457,7 @@ function syncTeaser() {
   buildMix();
   buildCaps();
   buildBench();
+  buildH3Showcase();
   for (const a of $("navLinks").children) {
     const sec = $(a.getAttribute("href").slice(1));
     a.hidden = !sec || sec.hidden;
@@ -2322,24 +2323,32 @@ const lb = { items: [], idx: 0 };
 // open (other open text-to-image models), tuned (fine-tuned editors), free (training-free samplers on FLUX.1-dev);
 // closed (closed models: listed apart, and ranked only in a table where they were scored by the same judges as the rest).
 const BENCH_MODELS = {
+  h3: ["Code as Pixels, MiniMax-H3-Image", "ours", "Ours, MiniMax-H3"],
   qwen: ["Code as Pixels, Qwen-Image", "ours", "Ours, Qwen-Image"],
   flux: ["Code as Pixels, FLUX.1-dev", "ours", "Ours, FLUX.1-dev"],
   lcat: ["Code as Pixels, LongCat-Image", "ours", "Ours, LongCat-Image"],
   code: ["Code edit only (GPT\u20116.2\u00a0Sol)", "code", "Code edit (GPT\u20116.2\u00a0Sol)"],
+  h30: ["MiniMax-H3-Image alone", "open"],
   qwen0: ["Qwen-Image alone", "open"],
   flux0: ["FLUX.1-dev alone", "open"],
   longcat0: ["LongCat-Image alone", "open"],
+  h3base: ["MiniMax-H3-Image", "tuned"],
   qie: ["Qwen-Image-Edit", "tuned"],
+  qie2511: ["Qwen-Image-Edit-2511", "tuned"],
   longcat: ["LongCat-Image-Edit", "tuned"],
   step1x: ["Step1X-Edit v1.1", "tuned"],
   kontext: ["FLUX.1 Kontext [dev]", "tuned"],
   omnigen2: ["OmniGen2", "tuned"],
+  mtforcing: ["MT-Forcing", "mt"],
+  mtopsd: ["MT-OPSD", "mt"],
+  vincie: ["VINCIE-3B", "mt"],
   flowedit: ["FlowEdit", "free"],
   ode: ["ODE Inversion", "free"],
   sdedit: ["SDEdit", "free"],
   rfinv: ["RF-Inversion", "free"],
   gpt: ["GPT-Image-2", "closed"],
   nano: ["Nano-Banana-Pro", "closed"],
+  nano2: ["Nano-Banana-2", "closed"],
   nanov1: ["Nano-Banana", "closed"],
   sd35: ["SD3.5-Medium alone", "open"],
   fresh: ["Code edit, fresh noise", "code"],
@@ -2348,56 +2357,112 @@ const BENCH_MODELS = {
   r1: ["Closed loop, round 1 only", "code"],
   pass: ["One diffusion pass, no loop", "code"],
   full: ["Code as Pixels, three rounds", "ours"],
+  m_fe: ["Fixed FlowEdit (\u03bb=1, \u03c3=0.85)", "code"],
+  m_sd64: ["Masked SDEdit (\u03bb=0, \u03c3=0.64)", "code"],
+  m_sd78: ["Masked SDEdit (\u03bb=0, \u03c3=0.78)", "code"],
+  m_sd86: ["Masked SDEdit (\u03bb=0, \u03c3=0.86)", "code"],
+  m_nomask: ["Full-image, no mask (\u03c3=0.89)", "code"],
+  m_cap: ["Adaptive CaP (mask, \u03c3\u2096, \u03bb)", "ours"],
 };
 // The frozen model each of ours runs on: its gain over that model alone is printed under its score.
-const BENCH_BASE = { qwen: "qwen0", flux: "flux0", lcat: "longcat0" };
+const BENCH_BASE = { qwen: "qwen0", flux: "flux0", lcat: "longcat0", h3: "h30" };
 // One table each. cols are [heading, decimals, summary?]; heads group the columns as [heading, span]; rows are [group label, models];
 // v holds one score per column, null where none is reported. mark is how many places are marked, the best in bold and with 2
 // the second underlined: among the models that are not closed, or with all set among every model in the table.
 const BENCH = {
   t2i: {
-    fig: "benchT2i", mark: 2, gain: true,
-    cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["BizGenEval", 1], ["Average", 2, true]],
-    rows: [["", ["qwen", "qwen0", "flux", "flux0", "lcat", "longcat0"]], ["Closed models, as reported and not ranked", ["gpt", "nano", "nanov1"]]],
-    v: {
-      qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 34.9, 74.26],
-      qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 2.6, 61.49],
-      flux: [80.87, 68.05, 84.56, 82.3, 78.82, 54.91, 74.5, 43.7, 70.96],
-      flux0: [67.79, 22.72, 83.81, 74.34, 50.9, 44.68, 44.9, 0.2, 48.67],
-      lcat: [84.01, 72.35, 86.79, 85.04, 88.09, 55.58, 76.3, 43.0, 73.9],
-      longcat0: [75.74, 31.4, 86.82, 81.11, 85.87, 51.33, 60.0, 1.2, 59.18],
-      gpt: [89, 81, 85.98, 88.83, 90.03, 51.6, 82.6, 83.2, 81.53],
-      nano: [78.06, 59, 87.16, 87.08, 77.9, 58.3, 87.6, 76.7, 76.48],
-      nanov1: [75.4, 44.6, null, null, 73.64, 55.0, null, null, null],
-    },
-  },
-  // All 14 models are scored by the same judges, Nano-Banana included, so all of them are ranked. GEditBench v2 is one
-  // 14-model arena on 1,200 samples.
-  ti2i: {
-    fig: "benchTi2i", mark: 2, all: true,
-    heads: [["GEditBench v2", 2], ["RISEBench++, %", 2], ["ImgEdit-Bench", 2], ["GEdit-Bench v1", 3]],
-    cols: [["Elo", 1], ["Wins, %", 1], ["Accuracy", 2], ["Score", 2], ["Macro", 3], ["Micro", 3], ["Semantic", 3], ["Quality", 3], ["Overall", 3]],
+    fig: "benchT2i", mark: 2, gain: true, all: true,
+    cols: [["GenEval", 2], ["GenEval 2", 2], ["DPG-Bench", 2], ["GenAI-Bench", 2], ["CVTG-2K", 2], ["OneIG", 2], ["WISE", 2], ["Average", 2, true]],
     rows: [
-      ["", ["lcat", "qwen", "flux", "code"]],
-      ["Fine-tuned editors", ["qie", "longcat", "step1x", "kontext", "omnigen2"]],
-      ["Training-free samplers on FLUX.1-dev", ["flowedit", "ode", "sdedit", "rfinv"]],
-      ["Closed model, same judges", ["nanov1"]],
+      ["Ours vs. frozen open-weight backbones", ["qwen", "qwen0", "lcat", "longcat0", "h3", "h30", "flux", "flux0"]],
+      ["Closed-source models (reference)", ["gpt", "nano", "nanov1"]],
     ],
     v: {
-      qwen: [1079.7, 61.1, 36.7, 76.87, 3.8, 3.822, 7.22, 6.905, 6.885],
-      flux: [1076.7, 60.7, 34.7, 74.76, 3.769, 3.78, 6.861, 6.859, 6.611],
-      lcat: [1095.0, 63.2, 36.6, 75.78, 3.942, 4.015, 7.098, 6.991, 6.892],
-      code: [1049.1, 56.8, 31.6, 70.58, 3.243, 3.217, 6.381, 6.677, 6.056],
-      qie: [1061.7, 58.6, 11.7, 48.98, 3.883, 3.885, 7.308, 7.142, 7.1],
-      longcat: [1065.5, 59.1, 9.3, 48.08, 3.98, 4.042, 7.299, 7.079, 7.091],
-      step1x: [1009.5, 51.1, 7.5, 45.52, 3.647, 3.658, 6.839, 6.983, 6.706],
-      kontext: [1039.3, 55.4, 10.1, 46.25, 3.719, 3.715, 5.848, 6.9, 5.75],
-      omnigen2: [978.2, 46.6, 4.4, 36.07, 3.401, 3.329, 5.826, 6.831, 5.804],
-      flowedit: [915.8, 37.8, 10.3, 49.55, 3.384, 3.41, 5.021, 7.215, 5.304],
-      ode: [788.9, 22.2, 8.8, 47.23, 3.433, 3.429, 4.919, 7.372, 5.64],
-      sdedit: [903.3, 36.1, 8.1, 42.8, 2.938, 2.864, 2.608, 7.303, 3.105],
-      rfinv: [847.2, 28.9, 7.3, 45.83, 3.271, 3.234, 4.583, 7.345, 5.1],
-      nanov1: [1090.1, 62.6, 23.5, 64.58, 3.979, 4.006, 6.617, 6.859, 6.447],
+      qwen: [88.79, 77.98, 88.86, 85.51, 86.77, 56.35, 74.9, 79.88],
+      qwen0: [86.92, 41.18, 88.99, 80.46, 83.32, 53.74, 54.7, 69.9],
+      lcat: [84.01, 72.35, 86.79, 85.04, 88.09, 55.58, 76.3, 78.31],
+      longcat0: [75.74, 31.4, 86.82, 81.11, 85.87, 51.33, 60.0, 67.47],
+      h3: [80.53, 72.47, 85.29, 83.86, 83.91, 57.41, 77.0, 77.21],
+      h30: [71.58, 28.19, 84.91, 77.28, 80.88, 56.23, 46.0, 63.58],
+      flux: [80.87, 68.05, 84.56, 82.3, 78.82, 54.91, 74.5, 74.86],
+      flux0: [67.79, 22.72, 83.81, 74.34, 50.9, 44.68, 44.9, 55.59],
+      gpt: [89.0, 81.0, 85.98, 88.83, 90.03, 51.6, 82.6, 81.29],
+      nano: [78.06, 59.0, 87.16, 87.08, 77.9, 58.3, 87.6, 76.44],
+      nanov1: [75.4, 44.6, null, null, 73.64, 55.0, null, null],
+    },
+  },
+  // All 18 models are scored by the same official judges, including Nano-Banana-2 and GPT-Image-2.
+  ti2i: {
+    fig: "benchTi2i", mark: 2, all: true,
+    heads: [["GEditBench v2 (18-model)", 2], ["RISEBench++, %", 2], ["ImgEdit-Bench", 2], ["GEdit-Bench v1", 3]],
+    cols: [["Elo", 1], ["Wins, %", 1], ["Accuracy", 2], ["Score", 2], ["Macro", 3], ["Micro", 3], ["Semantic", 3], ["Quality", 3], ["Overall", 3]],
+    rows: [
+      ["Ours (training-free)", ["h3", "lcat", "qwen", "flux", "code"]],
+      ["Closed-source models (same judges)", ["nano2", "gpt", "nanov1"]],
+      ["Fine-tuned open-source editors", ["h3base", "longcat", "qie", "kontext", "step1x", "omnigen2"]],
+      ["Training-free samplers on FLUX.1-dev", ["flowedit", "sdedit", "rfinv", "ode"]],
+    ],
+    v: {
+      h3: [1126.2, 67.1, 42.0, 79.46, 3.972, 4.007, 7.283, 7.047, 7.006],
+      lcat: [1065.1, 58.9, 36.6, 75.78, 3.942, 4.015, 7.098, 6.991, 6.892],
+      qwen: [1049.5, 56.7, 36.7, 76.87, 3.8, 3.822, 7.22, 6.905, 6.885],
+      flux: [1047.0, 56.3, 34.7, 74.76, 3.769, 3.78, 6.861, 6.859, 6.611],
+      code: [1027.4, 53.6, 31.6, 70.58, 3.243, 3.217, 6.381, 6.677, 6.056],
+      nano2: [1106.1, 64.4, 29.8, 70.64, 4.04, 4.105, 7.248, 7.009, 6.962],
+      gpt: [1099.2, 63.5, 31.9, 69.0, 4.074, 4.127, 7.294, 7.076, 7.077],
+      nanov1: [1060.7, 58.2, 23.5, 64.58, 3.979, 4.006, 6.617, 6.859, 6.447],
+      h3base: [1057.5, 57.8, 13.6, 51.88, 3.757, 3.811, 6.635, 6.989, 6.433],
+      longcat: [1033.9, 54.5, 9.3, 48.08, 3.98, 4.042, 7.299, 7.079, 7.091],
+      qie: [1031.1, 54.1, 11.7, 48.98, 3.883, 3.885, 7.308, 7.142, 7.1],
+      kontext: [1010.5, 51.2, 10.1, 46.25, 3.719, 3.715, 5.848, 6.9, 5.75],
+      step1x: [980.9, 47.0, 7.5, 45.52, 3.647, 3.658, 6.839, 6.983, 6.706],
+      omnigen2: [949.3, 42.5, 4.4, 36.07, 3.401, 3.329, 5.826, 6.831, 5.804],
+      flowedit: [889.1, 34.5, 10.3, 49.55, 3.384, 3.41, 5.021, 7.215, 5.304],
+      sdedit: [878.7, 33.1, 8.1, 42.8, 2.938, 2.864, 2.608, 7.303, 3.105],
+      rfinv: [823.4, 26.5, 7.3, 45.83, 3.271, 3.234, 4.583, 7.345, 5.1],
+      ode: [764.4, 20.2, 8.8, 47.23, 3.433, 3.429, 4.919, 7.372, 5.64],
+    },
+  },
+  // Multi-session editing across LME-Bench (10 turns), MSE-Bench (5 turns), and EdiVal-Bench (3 turns).
+  ms: {
+    fig: "benchMs", mark: 2, all: true,
+    heads: [["LME-Bench (10 turns, %)", 4], ["MSE-Bench (5 turns, %)", 3], ["EdiVal-Bench (3 turns, %)", 3]],
+    cols: [["SR@3", 1], ["SR@5", 1], ["SR@8", 1], ["SR@10", 1], ["SR@1", 1], ["SR@3", 1], ["SR@5", 1], ["SR@3", 2], ["Obj-DINO", 2], ["Bg-DINO", 2]],
+    rows: [
+      ["Ours (training-free, frozen T2I)", ["qwen", "lcat", "flux"]],
+      ["Closed-source models", ["gpt", "nano2", "nanov1"]],
+      ["Multi-turn fine-tuned editors", ["mtforcing", "mtopsd", "vincie"]],
+      ["Single-turn recursive editors", ["qie2511", "kontext", "qie", "longcat"]],
+    ],
+    v: {
+      qwen: [99.0, 98.0, 98.0, 98.0, 100.0, 95.0, 85.0, 37.24, 90.02, 96.34],
+      lcat: [99.0, 99.0, 98.0, 92.0, 99.0, 94.0, 88.0, 37.94, 89.99, 96.56],
+      flux: [96.0, 96.0, 93.0, 90.0, 98.0, 94.0, 79.0, 40.03, 90.64, 95.93],
+      gpt: [100.0, 100.0, 100.0, 99.0, 98.0, 97.0, 97.0, 37.06, 84.76, 94.64],
+      nano2: [100.0, 99.0, 96.0, 92.0, 98.0, 97.0, 89.0, 38.61, 85.25, 91.97],
+      nanov1: [74.0, 66.0, 61.0, 51.0, 99.0, 96.0, 89.0, 35.35, 84.38, 94.58],
+      mtforcing: [100.0, 100.0, 93.0, 83.0, 98.0, 94.0, 90.0, 38.99, 82.99, 92.66],
+      mtopsd: [100.0, 92.0, 70.0, 55.0, 99.0, 91.0, 75.0, 31.29, 73.34, 89.94],
+      vincie: [84.0, 76.0, 57.0, 45.0, 89.0, 72.0, 55.0, 23.78, 70.9, 91.47],
+      qie2511: [99.0, 44.0, 11.0, 7.0, 100.0, 79.0, 38.0, 34.62, 71.98, 90.72],
+      kontext: [77.0, 54.0, 14.0, 3.0, 92.0, 71.0, 55.0, 16.61, 85.29, 95.14],
+      qie: [86.0, 23.0, 5.0, 2.0, 95.0, 76.0, 47.0, 22.55, 68.51, 87.45],
+      longcat: [79.0, 32.0, 6.0, 1.0, 99.0, 57.0, 22.0, 28.67, 75.55, 88.85],
+    },
+  },
+  // Masking & unified velocity ablation (Paper Table 2, Qwen-Image on GEdit-Bench v1).
+  ablMask: {
+    fig: "ablMask", mark: 1,
+    cols: [["Semantic", 2], ["Quality", 2], ["Overall", 2], ["Human", 2], ["Style", 2], ["Text", 2]],
+    rows: [["", ["code", "m_fe", "m_sd64", "m_sd78", "m_sd86", "m_nomask", "m_cap"]]],
+    v: {
+      code: [6.38, 6.68, 6.06, 3.31, 4.85, 7.71],
+      m_fe: [7.03, 6.67, 6.67, 5.52, 6.14, 7.68],
+      m_sd64: [7.03, 6.71, 6.7, 5.81, 6.4, 6.98],
+      m_sd78: [7.03, 6.79, 6.75, 5.9, 6.65, 6.94],
+      m_sd86: [6.87, 6.81, 6.71, 6.23, 6.66, 6.82],
+      m_nomask: [6.32, 7.11, 6.58, 6.3, 6.66, 6.44],
+      m_cap: [7.22, 6.91, 6.89, 6.37, 6.43, 7.82],
     },
   },
   // Ablations keep the paper's row order: each row is one variant of the same run.
@@ -2467,7 +2532,7 @@ function benchTable(key) {
 // The teaser's two charts, drawn from the tables: a frozen model alone and with the code, on the benchmarks where the code
 // adds the most to FLUX.1-dev, and the leading editors by GEditBench v2 arena Elo, as bars from the arena average of 1000.
 // The rows stay put when the backbone is switched, so only the bars move.
-const TOP = { models: [["flux", "FLUX", "FLUX.1-dev"], ["qwen", "Qwen", "Qwen-Image"], ["lcat", "LongCat", "LongCat-Image"]], benchmarks: 5, editors: 7, zero: 1000 };
+const TOP = { models: [["h3", "MiniMax-H3", "MiniMax-H3-Image"], ["qwen", "Qwen", "Qwen-Image"], ["lcat", "LongCat", "LongCat-Image"], ["flux", "FLUX", "FLUX.1-dev"]], benchmarks: 5, editors: 8, zero: 1000 };
 
 function benchTopModel(ours) {
   const t = BENCH.t2i;
@@ -2537,27 +2602,38 @@ function benchTop() {
 // colour of ours on it. A kind in place of a model stands for every model of that kind in the table, as one outline: on
 // each axis, the best score among them. With groups set the legend keeps the table's groups. The colours are checked pair by pair for readers with
 // and without colour vision deficiency; n is the neutral, for a model that is neither ours nor closed.
-const RADAR_HUE = { a: "#0071e3", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "#9c36b5", n: "#4f565e" };
+const RADAR_HUE = { a: "#0071e3", b: "#e64980", c: "#e8a200", d: "#19b5d6", e: "#9c36b5", f: "#12805c", n: "#4f565e" };
 const RADAR = {
   t2i: {
     fig: "radarT2i", ticks: [20, 40, 60, 80],
     axes: BENCH.t2i.cols.map(([name, , summary], c) => (summary ? null : [c, name, "", 0, 100])).filter(Boolean),
     groups: true,
-    series: [["qwen", "a", true], ["qwen0", "a", true], ["flux", "e", true], ["flux0", "e", true], ["lcat", "b", true], ["longcat0", "b", true], ["gpt", "c", false], ["nano", "d", false]],
+    series: [["qwen", "a", true], ["qwen0", "a", true], ["lcat", "b", true], ["longcat0", "b", true], ["h3", "f", true], ["h30", "f", true], ["flux", "e", false], ["flux0", "e", false], ["gpt", "c", false], ["nano", "d", false]],
   },
   ti2i: {
     fig: "radarTi2i",
     axes: [[1, "GEditBench v2", "wins, %", 0, 100, "GEdit v2"], [2, "RISEBench++", "accuracy, %", 0, 100, "RISE++"], [3, "RISEBench++", "score", 0, 100, "RISE++"],
       [4, "ImgEdit-Bench", "macro", 1, 5, "ImgEdit"], [5, "ImgEdit-Bench", "micro", 1, 5, "ImgEdit"], [6, "GEdit-Bench v1", "semantic", 0, 10, "GEdit v1"],
       [7, "GEdit-Bench v1", "quality", 0, 10, "GEdit v1"], [8, "GEdit-Bench v1", "overall", 0, 10, "GEdit v1"]],
-    best: 0.9,
-    series: [["lcat", "b", true], ["code", "n", true], ["tuned", "e", true], ["free", "c", true], ["nanov1", "d", true]],
+    best: 0.92,
+    series: [["h3", "a", true], ["lcat", "b", true], ["qwen", "f", false], ["flux", "n", false], ["gpt", "c", true], ["nano2", "d", true], ["tuned", "e", true], ["free", "n", false]],
+  },
+  ms: {
+    fig: "radarMs",
+    axes: [[0, "LME-Bench", "SR@3, %", 0, 100, "LME@3"], [1, "LME-Bench", "SR@5, %", 0, 100, "LME@5"], [2, "LME-Bench", "SR@8, %", 0, 100, "LME@8"], [3, "LME-Bench", "SR@10, %", 0, 100, "LME@10"],
+      [6, "MSE-Bench", "SR@5, %", 0, 100, "MSE@5"], [7, "EdiVal", "SR@3, %", 0, 100, "EdiVal@3"], [8, "EdiVal", "Obj-DINO", 0, 100, "Obj-DINO"], [9, "EdiVal", "Bg-DINO", 0, 100, "Bg-DINO"]],
+    best: 0.94,
+    series: [["qwen", "a", true], ["lcat", "b", true], ["flux", "f", false], ["gpt", "c", true], ["nano2", "d", false], ["mt", "e", true], ["tuned", "n", true]],
   },
 };
 // The kinds drawn as one outline, as [name in the legend, name beside the model that leads an axis].
-const RADAR_FAMILY = { tuned: ["Fine-tuned editors (best of 5 on each axis)", "Fine-tuned editors"], free: ["Training-free samplers (best of 4 on each axis)", "Training-free samplers"] };
+const RADAR_FAMILY = {
+  tuned: ["Fine-tuned single-turn editors (best on each axis)", "Single-turn editors"],
+  mt: ["Multi-turn fine-tuned editors (best on each axis)", "Multi-turn editors"],
+  free: ["Training-free samplers (best of 4 on each axis)", "Training-free samplers"],
+};
 // Drawn in this order, so ours lies on top.
-const RADAR_Z = { open: 0, free: 0, tuned: 1, closed: 2, code: 3, ours: 4 };
+const RADAR_Z = { open: 0, free: 0, tuned: 1, mt: 1, closed: 2, code: 3, ours: 4 };
 const RADAR_RINGS = 5;
 const radar = { off: {}, w: {}, ctx: null };
 
@@ -2640,7 +2716,7 @@ function buildRadar(key, force) {
     }).join("");
     return `<g class="rd-ax" tabindex="0" data-tip="rd:${key}:${i}">${hit}<path class="rd-hot" d="M${xy([cx, cy])}L${xy(at(i, 1))}"/>${label}${dots}</g>`;
   }).join("");
-  box.innerHTML = `<svg class="rd-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${key === "t2i" ? "Text-to-image" : "Image-editing"} scores, one axis a benchmark">`
+  box.innerHTML = `<svg class="rd-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="${key === "t2i" ? "Text-to-image" : key === "ms" ? "Multi-session editing" : "Image-editing"} scores, one axis a benchmark">`
     + `${rings}${spokes}<g class="rd-shapes" style="transform-origin:${cx}px ${cy}px">${shapes}</g>${ticks}${axes}</svg>`;
 
   box.querySelectorAll(".rd-ax").forEach((el, i) => {
@@ -2769,6 +2845,78 @@ function buildBench() {
   bench.built = true;
   for (const key of Object.keys(BENCH)) benchTable(key);
   benchTop();
+}
+
+const H3_SHOWCASE = {
+  built: false,
+  t2i: [
+    {
+      prompt: "“Two polarizing filters stacked with their transmission axes rotated 90° apart, held up to a bright window.”",
+      note: "Standalone MiniMax-H3 draws two transparent clear rings; Code as Pixels enforces crossed-polarization physics with an opaque black overlap.",
+      imgs: [["MiniMax-H3 alone", "fail", "t2i_polarizer_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_polarizer_cap.webp"]],
+    },
+    {
+      prompt: "“A Nitinol wire trained into a tight helical coil, straightened, and dipped into hot water.”",
+      note: "Standalone MiniMax-H3 renders a flat stove-burner spiral; Code as Pixels restores a 3D helical memory-alloy spring coil.",
+      imgs: [["MiniMax-H3 alone", "fail", "t2i_nitinol_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_nitinol_cap.webp"]],
+    },
+    {
+      prompt: "“A photo of a vase right of a horse.”",
+      note: "Standalone MiniMax-H3 omits the horse and hallucinates gibberish poster text; Code as Pixels removes the text and places the horse on the left.",
+      imgs: [["MiniMax-H3 alone", "fail", "t2i_horse_vase_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_horse_vase_cap.webp"]],
+    },
+    {
+      prompt: "“A photo of three oranges.”",
+      note: "Standalone MiniMax-H3 generates cut slices and gibberish overlay text; Code as Pixels yields three clean whole oranges.",
+      imgs: [["MiniMax-H3 alone", "fail", "t2i_three_oranges_base.webp"], ["CaP (MiniMax-H3)", "ours", "t2i_three_oranges_cap.webp"]],
+    },
+  ],
+  ti2i: [
+    {
+      prompt: "“Assume this egg is less dense than water.”",
+      note: "Standalone MiniMax-H3 leaves the egg sunk at the bottom; Code as Pixels floats it at the water surface while preserving the glass.",
+      imgs: [["Source", "src", "ti2i_egg_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_egg_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_egg_cap.webp"]],
+    },
+    {
+      prompt: "“Replace the text ‘PROJECT’ with ‘PROMPT’.”",
+      note: "Standalone MiniMax-H3 corrupts ‘SCIENCE PROJECT’ into ‘PROJECT PROMPT’; Code as Pixels updates only the target word.",
+      imgs: [["Source", "src", "ti2i_prompt_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_prompt_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_prompt_cap.webp"]],
+    },
+    {
+      prompt: "“Can you remove the white text from this image?”",
+      note: "Standalone MiniMax-H3 leaves the calligraphy text untouched; Code as Pixels erases the text and restores the bamboo lattice.",
+      imgs: [["Source", "src", "ti2i_remove_text_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_remove_text_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_remove_text_cap.webp"]],
+    },
+    {
+      prompt: "“Remove the meat pie.”",
+      note: "Standalone MiniMax-H3 turns all steaks on the grill into pies; Code as Pixels removes only the targeted pie and preserves the rest.",
+      imgs: [["Source", "src", "ti2i_meat_pie_source.webp"], ["MiniMax-H3 alone", "fail", "ti2i_meat_pie_base.webp"], ["CaP (MiniMax-H3)", "ours", "ti2i_meat_pie_cap.webp"]],
+    },
+  ],
+};
+
+function buildH3Showcase() {
+  const sec = $("h3Showcase");
+  if (!sec) return;
+  sec.hidden = !STATIC_SITE || !state.cases.length;
+  if (sec.hidden || H3_SHOWCASE.built) return;
+  H3_SHOWCASE.built = true;
+  const base = `${STATIC_SITE}/h3_showcase`;
+  const render = (items, cols) => items.map((c) => {
+    const urls = c.imgs.map(([, , f]) => `${base}/${f}`);
+    const colsHtml = c.imgs.map(([lbl, cls, f], idx) => `<div class="h3s-col">`
+      + `<span class="h3s-lbl ${cls}">${escapeHtml(lbl)}</span>`
+      + `<button class="h3s-frame ${cls}" type="button" data-h3-idx="${idx}" data-h3-urls="${escapeHtml(JSON.stringify(urls))}"><img src="${escapeHtml(`${base}/${f}`)}" alt="${escapeHtml(lbl)}" loading="lazy"></button>`
+      + `</div>`).join("");
+    return `<article class="h3s-card"><div class="h3s-imgs cols-${cols}">${colsHtml}</div><div class="h3s-meta"><p class="h3s-prompt">${escapeHtml(c.prompt)}</p><p class="h3s-note">${escapeHtml(c.note)}</p></div></article>`;
+  }).join("");
+  $("h3T2iGrid").innerHTML = render(H3_SHOWCASE.t2i, 2);
+  $("h3Ti2iGrid").innerHTML = render(H3_SHOWCASE.ti2i, 3);
+  sec.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-h3-urls]");
+    if (!btn) return;
+    try { openLightbox(JSON.parse(btn.dataset.h3Urls), Number(btn.dataset.h3Idx || 0)); } catch (_) {}
+  });
 }
 
 function branchPictures(bid) {
@@ -3431,7 +3579,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.body.classList.toggle("studio-app", IS_STUDIO_APP);
   if (IS_STUDIO_APP) {
     document.title = "Code as Pixels";
-    for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench"]) {
+    for (const id of ["navLinks", "ghBtn", "paperBadge", "teaser", "how", "mix", "caps", "bench", "h3Showcase"]) {
       const el = $(id);
       if (el) el.hidden = true;
     }
