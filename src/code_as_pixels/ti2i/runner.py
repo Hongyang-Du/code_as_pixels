@@ -33,7 +33,9 @@ from .prompts import (
     build_final_select_prompt,
     build_plan_prompt,
     build_review_prompt,
+    build_seed_select_prompt,
     clamp_ti2i_config,
+    seed_select_schema,
 )
 from .renderer import (
     composite_output,
@@ -247,6 +249,29 @@ def _run_single_case(
         (r_dir / "edit_image.py").write_text(cur_code.rstrip() + "\n")
         cur_draft.save(r_dir / "draft.png")
 
+        # Hard H3 Fix #1 guardrail: never pair global Dual-Reference (start_step=0, beta>0.05) with region_mode="global"
+        if (
+            cfg.backbone == "h3"
+            and cur_cfg["mode"] != "code_only"
+            and cur_cfg["start_step"] == 0
+            and cur_cfg["beta"] > 0.05
+            and cur_cfg["region_mode"] == "global"
+        ):
+            cand_m = adaptive_edit_region(source_orig, cur_draft_native, H, W)
+            cand_frac = float(cand_m.mean())
+            if 0.002 < cand_frac < 0.85:
+                cur_cfg = dict(cur_cfg, region_mode="draft_mask")
+                print(
+                    f"[ti2i:{key}] H3_GUARD R{r_idx}: dual_ref[global] -> dual_ref[draft_mask] (frac={cand_frac:.3f})",
+                    flush=True,
+                )
+            else:
+                cur_cfg = dict(cur_cfg, beta=0.0)
+                print(
+                    f"[ti2i:{key}] H3_GUARD R{r_idx}: dual_ref[global] -> native_H3 beta=0.0 (frac={cand_frac:.3f})",
+                    flush=True,
+                )
+
         sr = int(getattr(bb, "spatial_ratio", 8))
         rstate = resolve_region_state(source_orig, cur_draft_native, cur_cfg, H, W, bb.device, spatial_ratio=sr)
         is_local = rstate["is_local"]
@@ -255,10 +280,13 @@ def _run_single_case(
         Image.fromarray(np.clip(np.rint(soft_px * 255.0), 0, 255).astype(np.uint8)).save(r_dir / "mask.png")
         write_json_atomic(dict(action_taken=cur_action_taken, **cur_cfg), r_dir / "config.json")
 
+        k_run = max(1, int(cfg.best_of_k))
+        selected_seed_idx = 1
         if cur_cfg["mode"] == "code_only":
             out_img = cur_draft.copy()
             nfe = 0
             render_sec = 0.0
+            k_run = 1
         else:
             with gpu_lock:
                 t_ren0 = time.time()
@@ -279,24 +307,73 @@ def _run_single_case(
                     cond_tar = bb.encode_edit_cond(cur_cfg["tar_prompt"], ref_imgs, seed=r_seed)
                 else:
                     cond_tar = encode_text_lowvram(bb, cur_cfg["tar_prompt"])
-                out_lat, nfe = render_unified_4knob(
-                    bb,
-                    z_base,
-                    zdraft,
-                    m_lat,
-                    cond_src,
-                    cond_tar,
-                    sig,
-                    r_seed,
-                    cur_cfg,
-                    is_local=is_local,
-                    face_lam_lat=rstate["face_lam_lat"],
-                    z_outside=zsrc_orig,
-                    src_cfg=src_cfg_val,
-                )
-                decoded = Image.fromarray(bb.decode(out_lat))
+                cands_imgs: list[Image.Image] = []
+                nfe = 0
+                for ki in range(k_run):
+                    out_lat, nfe_i = render_unified_4knob(
+                        bb,
+                        z_base,
+                        zdraft,
+                        m_lat,
+                        cond_src,
+                        cond_tar,
+                        sig,
+                        r_seed + ki * 101,
+                        cur_cfg,
+                        is_local=is_local,
+                        face_lam_lat=rstate["face_lam_lat"],
+                        z_outside=zsrc_orig,
+                        src_cfg=src_cfg_val,
+                    )
+                    nfe += nfe_i
+                    decoded_i = Image.fromarray(bb.decode(out_lat))
+                    cands_imgs.append(
+                        composite_output(src, decoded_i, cur_cfg["region_mode"], soft_px, rstate["fg_alpha"])
+                    )
                 render_sec = round(time.time() - t_ren0, 2)
-            out_img = composite_output(src, decoded, cur_cfg["region_mode"], soft_px, rstate["fg_alpha"])
+
+            if len(cands_imgs) == 1:
+                out_img = cands_imgs[0]
+            else:
+                cand_paths: list[Path] = []
+                for ki, cim in enumerate(cands_imgs):
+                    cp = r_dir / f"cand_{ki + 1}.png"
+                    cim.save(cp)
+                    cand_paths.append(cp)
+                try:
+                    seed_sel = call_vlm(
+                        build_seed_select_prompt(instruction, len(cand_paths)),
+                        [case_dir / "source.png"] + cand_paths,
+                        seed_select_schema(len(cand_paths)),
+                        backend=cfg.vlm_backend,
+                        timeout=cfg.vlm_timeout,
+                        model=cfg.vlm_model,
+                        reasoning="low",
+                        retries=cfg.vlm_retries,
+                        budget=budget,
+                        stream_log_path=r_dir / "codex_seed_select",
+                        schema_name="ti2i_seed_select",
+                    )
+                    win_idx = min(max(1, int(seed_sel["best_round"])), len(cands_imgs)) - 1
+                    selected_seed_idx = win_idx + 1
+                    print(
+                        f"[ti2i:{key}] BEST_OF_K R{r_idx}: picked cand {selected_seed_idx}/{len(cands_imgs)} "
+                        f"({str(seed_sel.get('reason', ''))[:80]})",
+                        flush=True,
+                    )
+                except (BudgetExceeded, CodexToolUse):
+                    raise
+                except Exception as e:
+                    print(f"[ti2i:{key}] WARN best_of_k selector failed R{r_idx}: {e}; fallback cand 1", flush=True)
+                    win_idx = 0
+                    selected_seed_idx = 1
+                finally:
+                    for cp in cand_paths:
+                        try:
+                            cp.unlink()
+                        except Exception:
+                            pass
+                out_img = cands_imgs[win_idx]
 
         out_img.save(r_dir / "output.png")
         met = compute_edit_metrics(src, out_img, soft_px, is_local)
@@ -311,6 +388,8 @@ def _run_single_case(
             render_seconds=render_sec,
             metrics=met,
             mask_fraction=round(float(m_lat.mean()), 4),
+            best_of_k=k_run,
+            selected_seed_index=selected_seed_idx,
         )
         rounds_trace.append(round_rec)
         panels.append((f"R{r_idx} Draft ({cur_action_taken[:14]})", cur_draft))
@@ -471,6 +550,7 @@ def _run_single_case(
         backbone=cfg.backbone,
         profile=cfg.profile,
         steps=n_steps,
+        best_of_k=max(1, int(cfg.best_of_k)),
         instruction=instruction,
         region_mode=sel_region_mode,
         prompt_mode=cfg.prompt_mode,
