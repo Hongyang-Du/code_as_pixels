@@ -78,6 +78,7 @@ def _cmd_ti2i(args: argparse.Namespace) -> None:
         model_path=args.model_path,
         steps=args.steps,
         max_rounds=args.max_rounds,
+        best_of_k=max(1, args.best_of_k),
         prompt_mode=args.prompt_mode,
         enable_style_ref_color=not args.disable_style_ref_color,
         vlm_backend=args.vlm_backend,
@@ -379,6 +380,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ti2i.add_argument("--model-name", default="", help="Optional output subfolder name under official_outputs/")
     p_ti2i.add_argument("--steps", type=int, default=0, help="Denoising steps (0 = 28 for flux, 40 for qwen/longcat, 6 for h3)")
     p_ti2i.add_argument("--max-rounds", type=int, default=3, help="Max closed-loop refinement rounds (1-3)")
+    p_ti2i.add_argument(
+        "--best-of-k",
+        type=int,
+        default=1,
+        help="Multi-seed Best-of-K visual tournament per diffusion round (default: 1; e.g., 3 for higher visual quality)",
+    )
     p_ti2i.add_argument("--prompt-mode", choices=("agent", "fixed_instruction"), default="agent")
     p_ti2i.add_argument("--disable-style-ref-color", action="store_true", help="Disable optional Cholesky palette reference transfer")
     p_ti2i.add_argument("--shard", type=int, default=0)

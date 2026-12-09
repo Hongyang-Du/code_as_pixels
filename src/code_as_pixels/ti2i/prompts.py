@@ -226,6 +226,21 @@ FINAL_SELECT_SCHEMA = {
     "additionalProperties": False,
 }
 
+
+def seed_select_schema(num_candidates: int) -> dict:
+    """Return a structured JSON schema for selecting the winning candidate in a Best-of-K tournament."""
+    k = max(2, int(num_candidates))
+    return {
+        "type": "object",
+        "properties": {
+            "reason": {"type": "string"},
+            "best_round": {"type": "integer", "enum": list(range(1, k + 1))},
+            "verdict": {"type": "string", "enum": ["pass", "partial", "fail"]},
+        },
+        "required": ["reason", "best_round", "verdict"],
+        "additionalProperties": False,
+    }
+
 CODE_FIX_SCHEMA = {
     "type": "object",
     "properties": {
@@ -264,6 +279,7 @@ class TI2IConfig:
     model_path: str | None = None
     steps: int = 0
     max_rounds: int = 3
+    best_of_k: int = 1  # Multi-seed Best-of-K visual tournament per diffusion round (1 = disabled)
     prompt_mode: str = "agent"  # agent | fixed_instruction
     enable_style_ref_color: bool = True
     vlm_backend: str = "openai"  # openai | codex
@@ -486,16 +502,37 @@ V2 PROFILE EXTENSIONS (optional):
 - Pre-loaded NPR helpers (`style_filters as sf`) are available inside `edit_image(img)` if needed for stylized code blueprints.
 """
 
+H3_CRAFT_POLICY = """
+EMPIRICALLY VERIFIED HARNESS RULES (FOLLOW STRICTLY):
+1. **NEVER pair Dual-Reference (`start_step = 0, beta > 0.05`) with `region_mode = "global"`!** Global Dual-Reference leaks 2D draft artifacts across untouched regions. Whenever `start_step = 0` and `beta > 0.05`, ALWAYS use a localized mask (`region_mode = "draft_mask"` or semantic soft mask); for truly global edits (`region_mode = "global"`), ALWAYS set `beta = 0.0` (single `<Picture 1>` reference + rich Context-IR prompt).
+2. **Harmonize code drafts on natural photos with Masked Latent SDEdit (`start_step = 2` or `3`, `beta = 0.95`, `region_mode = "draft_mask"`):** For text/signs on natural photos, in-image text translation, or localized photo compositing, render the clean code draft via masked SDEdit so H3 integrates lighting, texture, perspective, and grain naturally while keeping outside pixels 100% lossless. Reserve `mode = "code_only"` strictly for crisp flat digital charts/diagrams or `CHAIN_CODE_ON_OUTPUT` lossless restoration from `ORIG_IMG`. Do NOT follow a `code_only` or SDEdit pass with sloppy `CHAIN_CODE_ON_OUTPUT` cutouts.
+3. **NEVER paste original pixels back (`CHAIN_CODE_ON_OUTPUT`) on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits!** Pasting unenhanced or unmoved source pixels onto those global edits destroys quality and consistency. Reserve `CHAIN_CODE_ON_OUTPUT` strictly for restoring clearly separable untouched faces/text/objects after a localized or background edit.
+4. **MAXIMIZE VISUAL CRAFT, TONAL RICHNESS & ENVIRONMENTAL DETAIL:**
+   - For creative synthesis, style reference/transfer, line-art colorization, character/object placement, background replacement, and open-set scenes: NEVER produce pale, washed-out, flat, sparse, or minimalist renders.
+   - Explicitly specify in `tar_prompt`: rich authentic color saturation and tonal contrast, crisp focus and fine micro-texture, natural directional lighting with realistic highlights/shadows/reflections, and cohesive environmental detail across foreground, midground, and background.
+   - For line-art colorization, render full, rich, vibrant color and crisp volumetric shading across the entire scene (including detailed background elements) unless pale watercolor is explicitly requested.
+"""
+
+T2I_CRAFT_POLICY = """
+EMPIRICALLY VERIFIED HARNESS RULES (FOLLOW STRICTLY):
+1. **NEVER rely on pure 0-diffusion `code_only` for natural photographs, in-image text translation, signs on real surfaces, background replacement, lighting/weather/tone changes, or object compositing!** Flat PIL overlays look synthetic and hurt Visual Quality. Write a clean Python code draft and harmonize it with masked diffusion (`mode = "unified_lambda"`, `region_mode = "draft_mask"`, strong `beta = 0.85–1.0`, appropriate `start_step`) so the frozen backbone renders photorealistic lighting, grain, perspective, and edges while keeping outside pixels 100% lossless. Reserve `mode = "code_only"` strictly for crisp flat digital charts/diagrams or `CHAIN_CODE_ON_OUTPUT` surgical restoration of untouched regions from `ORIG_IMG`.
+2. **NEVER paste original pixels back (`CHAIN_CODE_ON_OUTPUT`) on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits!** Pasting unenhanced or unmoved source pixels onto those global edits destroys quality and consistency. Reserve `CHAIN_CODE_ON_OUTPUT` strictly for restoring clearly separable untouched faces/text/objects after a localized or background edit.
+3. **MAXIMIZE VISUAL CRAFT, TONAL RICHNESS & ENVIRONMENTAL DETAIL:**
+   - For creative synthesis, style transfer/reference, line-art colorization, character/object placement, background replacement, and open-set scenes: NEVER write timid, pale, washed-out, flat, sparse, or minimalist prompts.
+   - Explicitly specify in `tar_prompt`: rich authentic color saturation and tonal contrast, crisp focus and fine micro-texture, natural directional lighting with realistic highlights/shadows/reflections, and cohesive environmental detail across foreground, midground, and background.
+   - For line-art colorization, render full, rich, vibrant color and crisp volumetric shading across the entire scene (including detailed background elements) unless pale watercolor is explicitly requested.
+"""
+
 
 def get_knob_guide(backbone: str, profile: str) -> str:
     prof = TI2I_BACKBONE_PROFILES[backbone]
     if backbone == "h3":
-        return H3_GUIDE + (H3_V2_EXTRA if profile == "v2" else "")
+        return H3_GUIDE + (H3_V2_EXTRA if profile == "v2" else "") + H3_CRAFT_POLICY
     if profile == "v2":
-        return V2_GUIDE.format(bb_label=prof["label"], steps=prof["steps"])
+        return V2_GUIDE.format(bb_label=prof["label"], steps=prof["steps"]) + T2I_CRAFT_POLICY
     if backbone == "longcat":
-        return LONGCAT_V1_GUIDE
-    return QWEN_V1_GUIDE if backbone == "qwen" else FLUX_V1_GUIDE
+        return LONGCAT_V1_GUIDE + T2I_CRAFT_POLICY
+    return (QWEN_V1_GUIDE if backbone == "qwen" else FLUX_V1_GUIDE) + T2I_CRAFT_POLICY
 
 
 def build_plan_prompt(
@@ -572,12 +609,33 @@ def build_review_prompt(
     h3_diag = (
         "\nH3-SPECIFIC DIAGNOSIS:\n"
         "- `tar_cfg = 1.0` and `lam = 0.0` are FIXED on H3 — never waste a round changing `tar_cfg` or `lam`.\n"
-        "- If H3 under-applied the edit or missed spatial layout -> rewrite `tar_prompt` with explicit `<Picture 1>` Context-IR detail, OR switch to Dual-Reference (`REVISE_CODE_AND_RERUN` with `start_step = 0, beta = 1.0`) referencing `<Picture 2>`.\n"
-        "- If H3 nailed the edit overall but drifted an untouched face/text/background -> use `CHAIN_CODE_ON_OUTPUT` (`mode = \"code_only\"`) with `ORIG_IMG` to restore untouched pixels losslessly.\n"
+        "- NEVER output `start_step = 0, beta > 0.05` with `region_mode = \"global\"`.\n"
+        "- If H3 under-applied the edit or missed spatial layout -> rewrite `tar_prompt` with explicit `<Picture 1>` Context-IR detail, OR switch to Dual-Reference (`REVISE_CODE_AND_RERUN` with `start_step = 0, beta = 1.0, region_mode = \"draft_mask\"`) referencing `<Picture 2>`.\n"
+        "- If H3 nailed a localized/background edit overall but drifted a clearly separable untouched face/text/object -> use `CHAIN_CODE_ON_OUTPUT` (`mode = \"code_only\"`) with `ORIG_IMG` to restore untouched pixels losslessly; NEVER use `CHAIN_CODE_ON_OUTPUT` on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits.\n"
         "- If Dual-Reference copied crude 2D artifacts from `<Picture 2>` -> either refine `new_code` or set `beta = 0.0, start_step = 0` so H3 conditions only on `<Picture 1>` + rich Context-IR `tar_prompt`.\n"
         if backbone == "h3"
         else ""
     )
+    r1_bar = ""
+    if round_idx == 1 and max_rounds > 1:
+        if backbone == "h3":
+            r1_bar = (
+                "\nROUND-1 QUALITY BAR (ELEVATE VISUAL QUALITY, RICHNESS & ADHERENCE):\n"
+                "- Remember final selection compares ALL rounds side-by-side and always keeps Round 1 if later rounds are not strictly better.\n"
+                "- Visual Quality & Richness: if Image 3 looks pale, washed-out, flat, softly blurred, or sparsely composed, run Round 2 (`TUNE_SAMPLER`) with a richer, higher-contrast, better-lit Context-IR `tar_prompt`.\n"
+                "- Harmonize natural-photo `code_only`: if Round 1 used pure `code_only` on a natural photo (signs/text translation/photo compositing), run Round 2 with Masked Latent SDEdit (`start_step = 2` or `3`, `beta = 0.95`, `region_mode = \"draft_mask\"`).\n"
+                "- NEVER use `CHAIN_CODE_ON_OUTPUT` on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits.\n"
+                "- `ACCEPT` at Round 1 ONLY if Image 3 is already top-tier across Visual Consistency, Instruction Following, AND Visual Quality.\n"
+            )
+        else:
+            r1_bar = (
+                "\nROUND-1 QUALITY BAR (ELEVATE VISUAL QUALITY, RICHNESS & ADHERENCE):\n"
+                "- Remember final selection compares ALL rounds side-by-side and always keeps Round 1 if later rounds are not strictly better.\n"
+                "- Harmonize natural-photo `code_only`: if Round 1 used pure `code_only` on a natural photo (signs/text translation/background/lighting/compositing), run Round 2 with masked diffusion (`unified_lambda`, `region_mode = \"draft_mask\"`, `beta = 0.85–1.0`).\n"
+                "- Visual Quality & Richness: if Image 3 looks pale, washed-out, flat, softly blurred, or sparsely composed, run Round 2 with a richer, higher-contrast, better-lit `tar_prompt` (and refined knobs or code prior).\n"
+                "- NEVER use `CHAIN_CODE_ON_OUTPUT` on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits.\n"
+                "- `ACCEPT` at Round 1 ONLY if Image 3 is already top-tier across Visual Consistency, Instruction Following, AND Visual Quality.\n"
+            )
     return f"""You are a visual editing critic performing closed-loop refinement (Round {round_idx} of {max_rounds}) on {bb_label}.
 
 ATTACHED IMAGES (in exact order):
@@ -600,7 +658,7 @@ CURRENT `edit_image.py` (first 3500 chars):
 ```python
 {cur_code[:3500]}
 ```
-{guide}{h3_diag}
+{guide}{h3_diag}{r1_bar}
 
 DIAGNOSIS & CAUSAL ACTION:
 Judge Image 3 strictly against Image 1 and "{instruction}":
@@ -610,6 +668,25 @@ Judge Image 3 strictly against Image 1 and "{instruction}":
 - `CHAIN_CODE_ON_OUTPUT`: Main render succeeded but localized fine details need surgical polish — write `def edit_image(img):` on Round {round_idx} output (`ORIG_IMG` of Image 1 is pre-loaded) with `mode="code_only"` or gentle diffusion.
 
 Code rules (when writing `new_code`): exact size ({w_orig}, {h_orig}) RGB PIL output; proportional coordinates via `w, h = img.size`; allowed imports: PIL, numpy as np, cv2, math, colorsys, random{extra_libs}; deterministic `<10s`.
+"""
+
+
+def build_seed_select_prompt(instruction: str, num_candidates: int) -> str:
+    """Build a visual tournament prompt to select the best render among K diffusion seeds."""
+    desc = "\n".join(f"- Image {i + 2} = Candidate {i + 1}" for i in range(num_candidates))
+    return f"""Select the single best rendered candidate for the image editing instruction:
+"{instruction}"
+
+ATTACHED IMAGES:
+- Image 1 = ORIGINAL source image
+{desc}
+
+RUBRIC (balance all 3 equally):
+1. Visual Quality & Richness: sharpest details, richest authentic color/lighting/contrast, zero artifacts or blur, most professional composition and craft.
+2. Instruction Following: completely and accurately fulfills every part of "{instruction}" (exact text spelling, count, objects, style, motion).
+3. Visual Consistency: preserves untouched identity, faces, clothing, layout, and background from Image 1.
+
+Return a concise 1-2 sentence `reason`, `best_round` (1..{num_candidates} indexing the winning Candidate), and `verdict` ("pass"|"partial"|"fail").
 """
 
 

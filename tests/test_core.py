@@ -222,7 +222,9 @@ def test_budget_codex_audit_and_cli_parser():
     ns3 = ap.parse_args(["studio", "--live", "--backbone", "longcat"])
     assert ns3.command == "studio" and ns3.backbone == "longcat" and ns3.live is True
     ns4 = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--backbone", "h3", "--profile", "v1", "--out", "/tmp/o"])
-    assert ns4.command == "ti2i" and ns4.backbone == "h3" and ns4.profile == "v1"
+    assert ns4.command == "ti2i" and ns4.backbone == "h3" and ns4.profile == "v1" and ns4.best_of_k == 1
+    ns4_bok = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--backbone", "h3", "--best-of-k", "3", "--out", "/tmp/o"])
+    assert ns4_bok.best_of_k == 3
     ns5 = ap.parse_args(["download-models", "h3"])
     assert ns5.command == "download-models" and ns5.models == ["h3"]
 
@@ -466,3 +468,133 @@ def test_minimax_h3_backbone_schema_prompts_and_e2e_loop(monkeypatch):
         trace2 = ti2i_runner._run_single_case(cfg2, fake_bb2, rec, td_p / "run2", threading.Lock())
         assert trace2["total_rounds"] == 2 and [r["nfe"] for r in trace2["rounds"]] == [6, 0]
         assert trace2["rounds"][1]["action_taken"] == "CHAIN_CODE_ON_OUTPUT"
+
+
+def test_v3_harness_policy_h3_guardrail_and_best_of_k(monkeypatch):
+    """Verify v3 harness rules, H3 dual_ref[global] runtime guardrail, and multi-seed Best-of-K tournament."""
+    import threading
+    from code_as_pixels.backbones import MiniMaxH3ImageBackbone
+    from code_as_pixels.ti2i import runner as ti2i_runner
+    from code_as_pixels.ti2i.prompts import build_seed_select_prompt, seed_select_schema
+
+    # 1. Default best_of_k == 1, dynamic schema & prompts
+    assert TI2IConfig().best_of_k == 1
+    sch4 = seed_select_schema(4)
+    assert sch4["properties"]["best_round"]["enum"] == [1, 2, 3, 4]
+    sp = build_seed_select_prompt("vivid colorization", 3)
+    assert "Candidate 3" in sp and "Visual Quality & Richness" in sp
+
+    # 2. All verified v3 harness rules present across H3 and T2I backbones
+    p_h3 = build_plan_prompt("colorize line art", (512, 512), "def edit_image(img): return img", 0.0, backbone="h3", profile="v2")
+    assert "NEVER pair Dual-Reference" in p_h3 and "MAXIMIZE VISUAL CRAFT" in p_h3 and "NEVER paste original pixels back" in p_h3
+    p_qw = build_plan_prompt("colorize line art", (512, 512), "def edit_image(img): return img", 0.0, backbone="qwen", profile="v2")
+    assert "NEVER rely on pure 0-diffusion `code_only`" in p_qw and "MAXIMIZE VISUAL CRAFT" in p_qw
+    cl_q = clamp_ti2i_config({"mode": "unified_lambda", "region_mode": "global"}, backbone="qwen", profile="v2")
+    r1_q = build_review_prompt("colorize line art", "a sketch", 1, 3, (512, 512), 1.0, cl_q, "def edit_image(img): return img", [], backbone="qwen", profile="v2")
+    assert "ROUND-1 QUALITY BAR" in r1_q
+
+    # 3. Mocked end-to-end H3 run testing:
+    #    (a) dual_ref[global] runtime guardrail -> beta=0.0 when draft is identity (frac=0)
+    #    (b) best_of_k=3 runs 3 seeds reusing single encode_edit_cond, invokes low-reasoning selector, cleans up cand_*.png
+    class _FakeH3BestOfK:
+        kind = "h3"
+        spatial_ratio = 16
+        latent_channels = 24
+        device = torch.device("cpu")
+        pipe = None
+        cfg = 1.0
+
+        def __init__(self):
+            self.h = 256
+            self.w = 256
+            self.lat_hw = (16, 16)
+            self.edit_cond_calls: list[dict] = []
+            self.decode_idx = 0
+
+        def set_size(self, height: int, width: int) -> None:
+            self.h, self.w = height, width
+            self.lat_hw = (height // 16, width // 16)
+
+        def sigmas(self, T: int = 6) -> list[float]:
+            return list(MiniMaxH3ImageBackbone.SAMPLE_SIGMAS)
+
+        def init_noise(self, seed: int) -> torch.Tensor:
+            g = torch.Generator("cpu").manual_seed(int(seed) & 0xFFFFFFFF)
+            return torch.randn((1, 24, *self.lat_hw), generator=g, dtype=torch.float32)
+
+        def encode(self, rgb: np.ndarray) -> torch.Tensor:
+            return torch.zeros((1, 24, *self.lat_hw), dtype=torch.float32)
+
+        def decode(self, lat: torch.Tensor) -> np.ndarray:
+            self.decode_idx += 1
+            val = 40 * self.decode_idx  # cand 1 -> 40, cand 2 -> 80, cand 3 -> 120
+            return np.full((self.h, self.w, 3), val, dtype=np.uint8)
+
+        def encode_edit_cond(self, prompt: str, ref_images: list, seed: int = 1234) -> dict:
+            self.edit_cond_calls.append({"n_refs": len(ref_images), "seed": seed})
+            return {"tag": "h3_cond"}
+
+        def velocity(self, x: torch.Tensor, sigma: float, cond: dict) -> torch.Tensor:
+            return torch.zeros_like(x)
+
+    monkeypatch.setattr(ti2i_runner, "gen_size", lambda w, h, mult=16, area=1024 * 1024: (256, 256))
+
+    vlm_calls: list[dict] = []
+    responses = [
+        # Plan tries forbidden dual_ref[global] (s=0, beta=0.9, region_mode=global) on identity draft -> guardrail must drop beta to 0.0!
+        {
+            "plan_note": "Test guardrail + best_of_k",
+            "region_mode": "global",
+            "mask_box": [],
+            "preserve_box": [],
+            "mode": "unified_lambda",
+            "start_step": 0,
+            "lam": 0.0,
+            "tar_cfg": 1.0,
+            "beta": 0.9,
+            "src_prompt": "source",
+            "tar_prompt": "Rich vivid colorized illustration of <Picture 1>.",
+            "use_style_ref_color": False,
+            "style_ref_prompt": "",
+            "upgrade_initial_code": False,
+            "code_plan": "",
+            "new_code": "",
+        },
+        # Best-of-3 selector picks candidate 2 (pixel value 80)
+        {"reason": "Candidate 2 has best contrast", "best_round": 2, "verdict": "pass"},
+    ]
+
+    def _fake_call_vlm(prompt, images, schema, **kwargs):
+        vlm_calls.append({"schema_name": kwargs.get("schema_name"), "reasoning": kwargs.get("reasoning"), "n_images": len(images)})
+        return responses[len(vlm_calls) - 1]
+
+    monkeypatch.setattr(ti2i_runner, "call_vlm", _fake_call_vlm)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        src_p = td_p / "src.png"
+        _synthetic_image(128, 128).save(src_p)
+        bb = _FakeH3BestOfK()
+        cfg = TI2IConfig(backbone="h3", profile="v2", max_rounds=1, best_of_k=3, vlm_backend="codex", save_contact_sheet=False)
+        rec = {
+            "case": "test/bok3",
+            "task": "test",
+            "cid": "bok3",
+            "instruction": "Colorize richly",
+            "source_path": str(src_p),
+            "source_paths": [str(src_p)],
+            "code": "",
+        }
+        trace = ti2i_runner._run_single_case(cfg, bb, rec, td_p / "run_bok", threading.Lock())
+        assert trace["best_of_k"] == 3
+        # Guardrail forced beta=0.0 -> single ref image (n_refs=1) and single encode_edit_cond call shared by all 3 seeds!
+        assert len(bb.edit_cond_calls) == 1 and bb.edit_cond_calls[0]["n_refs"] == 1
+        assert trace["rounds"][0]["config"]["beta"] == 0.0
+        assert trace["rounds"][0]["nfe"] == 18  # 3 seeds * 6 PDD steps
+        assert trace["rounds"][0]["best_of_k"] == 3 and trace["rounds"][0]["selected_seed_index"] == 2
+        # Selector called with low reasoning + 4 images (source + 3 candidates)
+        assert vlm_calls[1] == {"schema_name": "ti2i_seed_select", "reasoning": "low", "n_images": 4}
+        # Winning candidate 2 (RGB=80) saved as final.png and temp cand_*.png cleaned up
+        final_arr = np.array(Image.open(td_p / "run_bok" / "final.png"))
+        assert int(final_arr[0, 0, 0]) == 80
+        assert not list((td_p / "run_bok" / "round1").glob("cand_*.png"))
