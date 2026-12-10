@@ -42,7 +42,7 @@
 </p>
 
 <a href="https://hongyang-du.github.io/code_as_pixels/">
-  <img src="assets/teaser_paper.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks including the 18-model GEditBench v2 arena" width="960"/>
+  <img src="assets/teaser_paper.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks including the 20-model GEditBench v2 arena" width="960"/>
 </a>
 
 <p>
@@ -272,21 +272,23 @@ All evaluations use **GPT-6.2 Sol (medium reasoning)** as the vision-language co
 | Qwen-Image *(base)* | 86.92 | 41.18 | **88.99** | 80.46 | 83.32 | 53.74 | 54.70 | 69.90 |
 | **Code as Pixels (`Qwen-Image`)** | <u>88.79</u> | <u>77.98</u> | <u>88.86</u> | 85.51 | 86.77 | 56.35 | 74.90 | <u>79.88</u> *(+9.98)* |
 
-### Single-Turn Image Editing (4 Benchmarks, Unified 18-Model GEditBench v2 Arena)
+### Single-Turn Image Editing (4 Benchmarks, Unified 20-Model GEditBench v2 Arena)
 
 | Model | GEditBench v2 Elo / Win% | RISEBench++ Acc / Score% | ImgEdit Macro / Micro | GEdit-Bench v1 $Q_O$ |
 | :--- | :---: | :---: | :---: | :---: |
-| *GPT-Image-2 (closed, same judges)* | 1098.9 / 63.5% | 31.90 / 69.00 | **4.074 / 4.127** | 7.077 |
-| *Nano-Banana-2 (closed, same judges)* | <u>1105.7 / 64.4%</u> | 29.80 / 70.64 | <u>4.040 / 4.105</u> | 6.962 |
-| *Nano-Banana (closed, same judges)* | 1059.8 / 58.1% | 23.50 / 64.58 | 3.979 / 4.006 | 6.447 |
-| MiniMax-H3-Image *(fine-tuned)* | 1056.7 / 57.7% | 13.60 / 51.88 | 3.757 / 3.811 | 6.433 |
-| LongCat-Image-Edit *(fine-tuned)* | 1033.4 / 54.4% | 9.30 / 48.08 | 3.980 / 4.042 | <u>7.091</u> |
-| Qwen-Image-Edit *(fine-tuned)* | 1030.2 / 53.9% | 11.70 / 48.98 | 3.883 / 3.885 | **7.100** |
-| Code edit only *(GPT-6.2 Sol, medium)* | 1027.2 / 53.5% | 31.60 / 70.58 | 3.243 / 3.217 | 6.056 |
-| **Code as Pixels (`FLUX.1-dev`)** | 1046.4 / 56.2% | 34.70 / 74.76 | 3.769 / 3.780 | 6.611 |
-| **Code as Pixels (`Qwen-Image`)** | 1048.4 / 56.5% | <u>36.70 / 76.87</u> | 3.800 / 3.822 | 6.885 |
-| **Code as Pixels (`LongCat-Image`)** | 1064.5 / 58.8% | 36.60 / 75.78 | 3.942 / 4.015 | 6.892 |
-| **Code as Pixels (`MiniMax-H3-Image`)** | **1135.9 / 68.3%** | **42.50 / 79.80** | 3.973 / 4.038 | 7.011 |
+| *Nano-Banana-3 (closed, same judges)* | <u>1133.6 / 67.9%</u> | 40.60 / 77.67 | 4.007 / 4.016 | 6.853 |
+| *Nano-Banana-2 (closed, same judges)* | 1089.8 / 62.1% | 29.80 / 70.64 | <u>4.040 / 4.105</u> | 6.962 |
+| *GPT-Image-2 (closed, same judges)* | 1085.4 / 61.5% | 31.90 / 69.00 | **4.074 / 4.127** | 7.077 |
+| *Nano-Banana (closed, same judges)* | 1044.1 / 55.9% | 23.50 / 64.58 | 3.979 / 4.006 | 6.447 |
+| MiniMax-H3-Image *(fine-tuned)* | 1041.4 / 55.5% | 13.60 / 51.88 | 3.757 / 3.811 | 6.433 |
+| LongCat-Image-Edit *(fine-tuned)* | 1017.9 / 52.2% | 9.30 / 48.08 | 3.980 / 4.042 | <u>7.091</u> |
+| Qwen-Image-Edit *(fine-tuned)* | 1014.5 / 51.7% | 11.70 / 48.98 | 3.883 / 3.885 | **7.100** |
+| Code edit only *(GPT-6.2 Sol, medium)* | 1014.7 / 51.7% | 31.60 / 70.58 | 3.243 / 3.217 | 6.056 |
+| **Code as Pixels (`FLUX.1-dev`)** | 1030.4 / 53.9% | 34.70 / 74.76 | 3.769 / 3.780 | 6.611 |
+| **Code as Pixels (`Qwen-Image`)** | 1032.8 / 54.3% | 36.70 / 76.87 | 3.800 / 3.822 | 6.885 |
+| **Code as Pixels (`LongCat-Image`)** | 1048.0 / 56.4% | 36.60 / 75.78 | 3.942 / 4.015 | 6.892 |
+| **Code as Pixels (`MiniMax-H3-Image`)** | 1109.6 / 64.8% | <u>42.00 / 79.46</u> | 3.972 / 4.007 | 7.006 |
+| **Code as Pixels (`MiniMax-H3-Image`, TTS)** | **1134.1 / 67.9%** | **42.50 / 79.80** | 3.973 / 4.038 | 7.011 |
 
 ### Multi-Session Image Editing (3 Benchmarks, Zero Multi-Turn Training)
 
@@ -318,7 +320,7 @@ code_as_pixels/
 ├── assets/                    # High-DPI pipeline & Studio visual accents for README
 ├── src/code_as_pixels/
 │   ├── cli.py                 # Unified CLI entrypoint (`code-as-pixels`)
-│   ├── backbones/             # Frozen white-box flow backbones (FLUX.1-dev, Qwen-Image, LongCat-Image)
+│   ├── backbones/             # Frozen white-box flow backbones (FLUX.1-dev, Qwen-Image, LongCat-Image, MiniMax-H3-Image)
 │   ├── vlm/                   # Structured VLM client (OpenAI Responses API + hardened Codex CLI) & USD Budget
 │   ├── sandbox/               # AST-validated subprocess runner, region masks, OpenCV semantic masks, NPR style_filters
 │   ├── t2i/                   # T2I ODE/SDE engine, filmstrip/adaptive/multi-proposal strategies, T2I & TI2I trajectory tree
