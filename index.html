@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Code as Pixels: Language Model Programs for Better Image Diffusion</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=555992dd7d">
+<link rel="stylesheet" href="styles.css?v=eb89f594ab">
 </head>
 <body>
 
@@ -65,7 +65,7 @@
     <div class="tz-res">
       <div class="tz-stats" id="tzStats"></div>
       <p class="tz-cap tz-cr"><b>Results</b><span>on public benchmarks</span></p>
-      <p class="fig-cap tz-res-desc">Code as Pixels is a training-free method that turns frozen open-weight generators into frontier editors. It <b>surpasses GPT-Image-2 and Nano-Banana-2 in image editing</b>, rivals proprietary models in text-to-image generation, and stays drift-free across 10-turn sessions.</p>
+      <p class="fig-cap tz-res-desc">Code as Pixels is a training-free method that turns frozen open-weight generators into frontier editors. It <b>surpasses GPT-Image-2, Nano-Banana-2, and (with test-time scaling) Nano-Banana-3 in image editing</b>, rivals proprietary models in text-to-image generation, and stays drift-free across 10-turn sessions.</p>
     </div>
     </div>
     <div class="bench-tip" id="benchTip" role="status"></div>
@@ -134,8 +134,8 @@
       <div class="bt-scroll" id="benchT2i"></div>
     </div>
     <div class="bench-block">
-      <h3 class="bench-h">Single-turn image editing (4 benchmarks, unified 18-model arena)</h3>
-      <p class="bench-cap">Up to three closed-loop rounds with early stopping; all 18 models scored under identical official judges</p>
+      <h3 class="bench-h">Single-turn image editing (4 benchmarks, unified 20-model arena)</h3>
+      <p class="bench-cap">Up to three closed-loop rounds with early stopping, plus zero-leakage test-time scaling on frozen MiniMax-H3-Image; all 20 models scored under identical official judges</p>
       <div class="bt-scroll" id="benchTi2i"></div>
     </div>
     <div class="bench-block">
@@ -333,6 +333,6 @@
 </dialog>
 
 <script>window.__CAP_STATIC_SITE__ = "./data";</script>
-<script src="app.js?v=a3a4b06bad" defer></script>
+<script src="app.js?v=32662403dc" defer></script>
 </body>
 </html>
