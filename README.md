@@ -7,7 +7,7 @@
   <a href="https://yunfeixie233.github.io/">Yunfei Xie</a><sup>3*</sup>,
   <a href="https://jornywan.github.io/">Cheng Wan</a><sup>4</sup>,
   <a href="https://oliver-cong02.github.io/">Xiaoyan Cong</a><sup>4</sup>,
-  Shihang Gui<sup>2</sup>,
+  Shihang Gui<sup>2</sup>,<br/>
   <a href="https://zhaoshitian.github.io/">Shitian Zhao</a><sup>3</sup>,
   <a href="https://vitorguizilini.github.io/">Vitor Guizilini</a><sup>5</sup>,
   <a href="https://weichen582.github.io/">Chen Wei</a><sup>3†</sup>,
