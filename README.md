@@ -6,7 +6,7 @@
   <a href="https://hongyang-du.github.io/">Hongyang Du</a><sup>1,2*</sup>,
   <a href="https://yunfeixie233.github.io/">Yunfei Xie</a><sup>3*</sup>,
   <a href="https://jornywan.github.io/">Cheng Wan</a><sup>4</sup>,
-  Xiaoyan Cong<sup>2</sup>,
+  <a href="https://oliver-cong02.github.io/">Xiaoyan Cong</a><sup>4</sup>,
   Shihang Gui<sup>2</sup>,
   <a href="https://zhaoshitian.github.io/">Shitian Zhao</a><sup>3</sup>,
   <a href="https://vitorguizilini.github.io/">Vitor Guizilini</a><sup>5</sup>,
