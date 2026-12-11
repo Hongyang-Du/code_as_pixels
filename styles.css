@@ -75,7 +75,7 @@ img{display:block;max-width:100%}
 .tz:not([hidden])~.hero{padding-top:var(--sec)}
 .tz-main{display:grid;gap:40px;margin-top:48px}
 .tz-main .tz-fig{width:100%;margin-top:0}
-.tz-res{display:grid;gap:14px;width:100%;max-width:1040px;margin:0 auto}
+.tz-res{display:grid;gap:14px;width:100%;max-width:1160px;margin:0 auto}
 .tz-stats{--k-ours:var(--blue);--k-code:#93c5fd;--k-rest:#8e8e93;padding:24px;border-radius:28px;background:var(--band);text-align:left}
 .tz-stats .k-ours{--k:var(--k-ours)}
 .tz-stats .k-code{--k:var(--k-code)}
@@ -109,17 +109,17 @@ img{display:block;max-width:100%}
 .ar-bar:hover .ar-rect,.ar-bar:focus-visible .ar-rect{filter:brightness(1.09)}
 .ar-arc{opacity:var(--on,0);transition:opacity .65s var(--ease) .3s}
 .tz-stats.on .tc i,.tz-stats.on .ar-rect,.tz-stats.on .ar-arc{--on:1}
-@media (min-width:900px) and (max-width:1339px){.tz-charts{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:start}}
+@media (min-width:900px) and (max-width:1339px){.tz-charts{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);align-items:start;gap:20px 30px}}
 @media (min-width:1340px){
-  .tz-main{grid-template-columns:minmax(0,1fr) 516px;grid-template-rows:auto auto auto;gap:0 34px}
+  .tz-main{grid-template-columns:minmax(0,1fr) 580px;grid-template-rows:auto auto auto;gap:0 28px}
   .tz-res{display:contents}
   .tz-cr{grid-column:2;grid-row:2}
   .tz-main .tz-res-desc{grid-column:2;grid-row:3;margin-top:12px}
-  .tz-main .tz-fig{grid-row:1/span 3;grid-template-rows:subgrid;max-width:none;gap:0 24px}
+  .tz-main .tz-fig{grid-row:1/span 3;grid-template-rows:subgrid;max-width:none;gap:0 22px}
   .tz-main .tz-cap{margin-top:14px}
   .tz-main .tz-desc{margin-top:12px}
-  .tz-stats{grid-column:2;grid-row:1;display:grid;padding:18px 22px}
-  .tz-charts{align-content:space-between;gap:16px 44px}
+  .tz-stats{grid-column:2;grid-row:1;display:grid;padding:16px 18px}
+  .tz-charts{align-content:space-between;gap:14px 36px}
   /* thirteen rows in the height of the picture beside them */
   .tc-row{min-height:22px}
 }

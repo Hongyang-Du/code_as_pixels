@@ -2579,57 +2579,59 @@ const ARENA_BARS = [
 ];
 
 function arenaIconSvg(kind, cx, cy) {
-  const tx = (cx - 5.5).toFixed(2);
-  const ty = (cy - 5.5).toFixed(2);
+  const s = 12.5;
+  const tx = (cx - s / 2).toFixed(2);
+  const ty = (cy - s / 2).toFixed(2);
+  const k = (s / 11).toFixed(4);
   if (kind === "cap") {
-    return `<g transform="translate(${tx},${ty})"><rect width="11" height="11" rx="2.5" fill="#1d5fd6"/><rect x="7.6" y="1" width="1.1" height="1.1" rx=".25" fill="#93c5fd"/><rect x="9" y="1" width="1.1" height="1.1" rx=".25" fill="#fff"/><rect x="9" y="2.4" width="1.1" height="1.1" rx=".25" fill="#93c5fd"/><path d="M3.7 4.4 1.8 6 3.7 7.6M7.3 4.4 9.2 6 7.3 7.6M6.1 3.7 4.9 8.3" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    return `<g transform="translate(${tx},${ty}) scale(${k})"><rect width="11" height="11" rx="2.5" fill="#1d5fd6"/><rect x="7.6" y="1" width="1.1" height="1.1" rx=".25" fill="#93c5fd"/><rect x="9" y="1" width="1.1" height="1.1" rx=".25" fill="#fff"/><rect x="9" y="2.4" width="1.1" height="1.1" rx=".25" fill="#93c5fd"/><path d="M3.7 4.4 1.8 6 3.7 7.6M7.3 4.4 9.2 6 7.3 7.6M6.1 3.7 4.9 8.3" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   }
   if (kind === "code_only") {
-    return `<g transform="translate(${tx},${ty})"><rect x=".5" y=".5" width="10" height="10" rx="2.3" fill="#eff6ff" stroke="#1d5fd6" stroke-width=".95"/><path d="M3.7 3.9 1.7 5.5 3.7 7.1M7.3 3.9 9.3 5.5 7.3 7.1M6.1 3.2 4.9 7.8" fill="none" stroke="#1d5fd6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    return `<g transform="translate(${tx},${ty}) scale(${k})"><rect x=".5" y=".5" width="10" height="10" rx="2.3" fill="#eff6ff" stroke="#1d5fd6" stroke-width=".95"/><path d="M3.7 3.9 1.7 5.5 3.7 7.1M7.3 3.9 9.3 5.5 7.3 7.1M6.1 3.2 4.9 7.8" fill="none" stroke="#1d5fd6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   }
   if (kind === "google") {
-    return `<g transform="translate(${tx},${ty}) scale(0.458)"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></g>`;
+    return `<g transform="translate(${tx},${ty}) scale(${(s / 24).toFixed(4)})"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></g>`;
   }
   if (kind === "openai") {
-    return `<g transform="translate(${tx},${ty}) scale(0.458)"><path fill="#181b20" d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9A5.98 5.98 0 0 0 13.26 24a6.06 6.06 0 0 0 5.77-4.21 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.75-7.07zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5zm-9.66-4.13a4.47 4.47 0 0 1-.54-3.01l.14.09 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06l-4.84 2.79a4.5 4.5 0 0 1-6.13-1.65zM2.34 7.9a4.49 4.49 0 0 1 2.37-1.97V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0L4 14.01a4.5 4.5 0 0 1-1.66-6.11zm16.6 3.86-5.84-3.38 2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.67a.79.79 0 0 0-.4-.68zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.69zm-12.64 4.14L6.29 11.7a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68zm1.1-2.37 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5z"/></g>`;
+    return `<g transform="translate(${tx},${ty}) scale(${(s / 24).toFixed(4)})"><path fill="#181b20" d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9A5.98 5.98 0 0 0 13.26 24a6.06 6.06 0 0 0 5.77-4.21 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.75-7.07zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5zm-9.66-4.13a4.47 4.47 0 0 1-.54-3.01l.14.09 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06l-4.84 2.79a4.5 4.5 0 0 1-6.13-1.65zM2.34 7.9a4.49 4.49 0 0 1 2.37-1.97V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0L4 14.01a4.5 4.5 0 0 1-1.66-6.11zm16.6 3.86-5.84-3.38 2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.67a.79.79 0 0 0-.4-.68zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.69zm-12.64 4.14L6.29 11.7a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68zm1.1-2.37 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5z"/></g>`;
   }
   if (kind === "minimax") {
-    return `<g transform="translate(${tx},${ty})"><rect width="11" height="11" rx="2.5" fill="#e83e5c"/><rect x="2.2" y="4.2" width="1.15" height="3.2" rx=".5" fill="#fff"/><rect x="4.1" y="2.6" width="1.15" height="5.8" rx=".5" fill="#fff"/><rect x="6" y="3.5" width="1.15" height="4.4" rx=".5" fill="#fff"/><rect x="7.9" y="2.9" width="1.15" height="5.2" rx=".5" fill="#fff"/></g>`;
+    return `<g transform="translate(${tx},${ty}) scale(${k})"><rect width="11" height="11" rx="2.5" fill="#e83e5c"/><rect x="2.2" y="4.2" width="1.15" height="3.2" rx=".5" fill="#fff"/><rect x="4.1" y="2.6" width="1.15" height="5.8" rx=".5" fill="#fff"/><rect x="6" y="3.5" width="1.15" height="4.4" rx=".5" fill="#fff"/><rect x="7.9" y="2.9" width="1.15" height="5.2" rx=".5" fill="#fff"/></g>`;
   }
   if (kind === "longcat") {
-    return `<g transform="translate(${tx},${ty})"><path d="M1.3 9.2V3.6L3.6 1.8l1.9 2.7 1.9-2.7 2.3 1.8v5.6H8V5.7L5.5 8.2 3 5.7v3.5z" fill="#22c55e"/><circle cx="4.1" cy="8.1" r=".6" fill="#14532d"/><circle cx="6.9" cy="8.1" r=".6" fill="#14532d"/></g>`;
+    return `<g transform="translate(${tx},${ty}) scale(${k})"><path d="M1.3 9.2V3.6L3.6 1.8l1.9 2.7 1.9-2.7 2.3 1.8v5.6H8V5.7L5.5 8.2 3 5.7v3.5z" fill="#22c55e"/><circle cx="4.1" cy="8.1" r=".6" fill="#14532d"/><circle cx="6.9" cy="8.1" r=".6" fill="#14532d"/></g>`;
   }
-  return `<g transform="translate(${tx},${ty})"><path d="M5.5.8 7.3 3l2.9.2-1.4 2.5 1.4 2.5-2.9.2-1.8 2.2-1.8-2.2-2.9-.2 1.4-2.5L.8 3.2 3.7 3z" fill="#635bff"/><circle cx="5.5" cy="5.7" r="1.5" fill="#fff"/></g>`;
+  return `<g transform="translate(${tx},${ty}) scale(${k})"><path d="M5.5.8 7.3 3l2.9.2-1.4 2.5 1.4 2.5-2.9.2-1.8 2.2-1.8-2.2-2.9-.2 1.4-2.5L.8 3.2 3.7 3z" fill="#635bff"/><circle cx="5.5" cy="5.7" r="1.5" fill="#fff"/></g>`;
 }
 
 function arenaArcSvg(p0, p1, p2, p3, px, py, text) {
   const [x0, y0] = p0, [x1, y1] = p1, [x2, y2] = p2, [x3, y3] = p3;
   const tx = x3 - x2, ty = y3 - y2, tl = Math.hypot(tx, ty) || 1;
   const ux = tx / tl, uy = ty / tl, nx = -uy, ny = ux;
-  const lx = x3 - 5.6 * ux + 2.5 * nx, ly = y3 - 5.6 * uy + 2.5 * ny;
-  const mx = x3 - 4.1 * ux, my = y3 - 4.1 * uy;
-  const rx = x3 - 5.6 * ux - 2.5 * nx, ry = y3 - 5.6 * uy - 2.5 * ny;
+  const lx = x3 - 6.2 * ux + 2.8 * nx, ly = y3 - 6.2 * uy + 2.8 * ny;
+  const mx = x3 - 4.5 * ux, my = y3 - 4.5 * uy;
+  const rx = x3 - 6.2 * ux - 2.8 * nx, ry = y3 - 6.2 * uy - 2.8 * ny;
   const d = `M${x0.toFixed(1)} ${y0.toFixed(1)} C${x1.toFixed(1)} ${y1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)} ${x3.toFixed(1)} ${y3.toFixed(1)}`;
-  const pw = 28.4, ph = 12.4;
+  const pw = 32, ph = 14;
   return `<g class="ar-arc" aria-hidden="true">`
-    + `<path d="${d}" fill="none" stroke="var(--band,#f5f5f7)" stroke-width="3.6" stroke-linecap="round"/>`
-    + `<path d="${d}" fill="none" stroke="#141820" stroke-width="1.35" stroke-linecap="round"/>`
-    + `<circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="2" fill="#fff" stroke="#141820" stroke-width="1.1"/>`
+    + `<path d="${d}" fill="none" stroke="var(--band,#f5f5f7)" stroke-width="4.0" stroke-linecap="round"/>`
+    + `<path d="${d}" fill="none" stroke="#141820" stroke-width="1.45" stroke-linecap="round"/>`
+    + `<circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="2.2" fill="#fff" stroke="#141820" stroke-width="1.2"/>`
     + `<polygon points="${x3.toFixed(1)},${y3.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${mx.toFixed(1)},${my.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}" fill="#141820"/>`
-    + `<rect x="${(px - pw / 2).toFixed(1)}" y="${(py - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="6.2" fill="#fff" stroke="#141820" stroke-opacity=".55" stroke-width=".85"/>`
-    + `<text x="${px.toFixed(1)}" y="${(py + 2.9).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="#141820">${text}</text>`
+    + `<rect x="${(px - pw / 2).toFixed(1)}" y="${(py - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="7" fill="#fff" stroke="#141820" stroke-opacity=".55" stroke-width=".9"/>`
+    + `<text x="${px.toFixed(1)}" y="${(py + 3.2).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#141820">${text}</text>`
     + `</g>`;
 }
 
 function buildArenaSvg(e, ELO) {
-  const yBase = 148, yPerElo = 0.805;
-  const x0Start = 72, xStep = 35.6, bw = 21.2, br = 3.5;
+  const yBase = 178, yPerElo = 0.98;
+  const x0Start = 58, xStep = 37.2, bw = 23.5, br = 4;
   const yOf = (v) => yBase - (v - 1000) * yPerElo;
 
   const ticks = [1000, 1040, 1080, 1120].map((tv) => {
     const y = yOf(tv);
-    const grid = tv > 1000 ? `<line x1="62" y1="${y.toFixed(1)}" x2="494" y2="${y.toFixed(1)}" stroke="#cbd5e1" stroke-width=".75" stroke-dasharray="1.8 2.4"/>` : "";
-    return `${grid}<g transform="translate(57,${(y + 3).toFixed(1)}) rotate(-30)"><text x="0" y="0" text-anchor="end" font-size="8" fill="#5f6876">${tv}</text></g>`;
+    const grid = tv > 1000 ? `<line x1="48" y1="${y.toFixed(1)}" x2="498" y2="${y.toFixed(1)}" stroke="#cbd5e1" stroke-width=".85" stroke-dasharray="2 2.5"/>` : "";
+    return `${grid}<g transform="translate(43,${(y + 3.5).toFixed(1)}) rotate(-30)"><text x="0" y="0" text-anchor="end" font-size="9" fill="#5f6876">${tv}</text></g>`;
   }).join("");
 
   const geom = [];
@@ -2643,22 +2645,22 @@ function buildArenaSvg(e, ELO) {
     const r = Math.min(br, h);
     const path = `M${x0.toFixed(1)} ${yBase} V${(yt + r).toFixed(1)} Q${x0.toFixed(1)} ${yt.toFixed(1)} ${(x0 + r).toFixed(1)} ${yt.toFixed(1)} H${(x0 + bw - r).toFixed(1)} Q${(x0 + bw).toFixed(1)} ${yt.toFixed(1)} ${(x0 + bw).toFixed(1)} ${(yt + r).toFixed(1)} V${yBase} Z`;
     const valFill = (b.cap || b.isCode) ? "#1d5fd6" : "#0f172a";
-    const strokeAttr = b.isCode ? ` stroke="#1d5fd6" stroke-width="1.3"` : "";
+    const strokeAttr = b.isCode ? ` stroke="#1d5fd6" stroke-width="1.45"` : "";
     return `<g class="ar-bar" tabindex="0" data-tip="elo:${b.id}">`
-      + `<rect x="${(x0 - 4).toFixed(1)}" y="14" width="${(bw + 8).toFixed(1)}" height="210" fill="transparent"/>`
+      + `<rect x="${(x0 - 4).toFixed(1)}" y="14" width="${(bw + 8).toFixed(1)}" height="248" fill="transparent"/>`
       + `<path class="ar-rect" d="${path}" fill="${b.color}"${strokeAttr} style="transform-origin:${cx.toFixed(1)}px ${yBase}px"/>`
-      + `<text x="${cx.toFixed(1)}" y="${(yt - 3.5).toFixed(1)}" text-anchor="middle" font-size="7.8" font-weight="700" fill="${valFill}">${benchNum(v, 1)}</text>`
-      + arenaIconSvg(b.icon, cx, yBase + 9.2)
+      + `<text x="${cx.toFixed(1)}" y="${(yt - 4).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="700" fill="${valFill}">${benchNum(v, 1)}</text>`
+      + arenaIconSvg(b.icon, cx, yBase + 10.5)
       + `</g>`;
   }).join("");
 
-  const baseline = `<line x1="62" y1="${yBase}" x2="494" y2="${yBase}" stroke="#cbd5e1" stroke-width="1.15"/>`;
+  const baseline = `<line x1="48" y1="${yBase}" x2="498" y2="${yBase}" stroke="#cbd5e1" stroke-width="1.25"/>`;
 
   const labels = ARENA_BARS.map((b, i) => {
     const cx = geom[i].cx;
     const lblFill = (b.cap || b.isCode) ? "#1d5fd6" : "#374151";
     const lblWt = b.cap ? "700" : "500";
-    return `<g class="ar-bar" data-tip="elo:${b.id}" transform="translate(${(cx + 2).toFixed(1)},${yBase + 20.5}) rotate(-36)"><text x="0" y="0" text-anchor="end" font-size="7.6" font-weight="${lblWt}" fill="${lblFill}">${escapeHtml(b.label)}</text></g>`;
+    return `<g class="ar-bar" data-tip="elo:${b.id}" transform="translate(${(cx + 2.5).toFixed(1)},${yBase + 23}) rotate(-36)"><text x="0" y="0" text-anchor="end" font-size="8.5" font-weight="${lblWt}" fill="${lblFill}">${escapeHtml(b.label)}</text></g>`;
   }).join("");
 
   const g = (idx) => geom[idx];
@@ -2669,16 +2671,16 @@ function buildArenaSvg(e, ELO) {
 
   const arcs = [
     // Qwen-Image-Edit (11) -> CaP (Qwen) (8)
-    arenaArcSvg([g(11).cx, g(11).yt - 14], [g(11).cx - 9, g(8).yt - 22], [g(8).cx + 22, g(8).yt - 22], [g(8).cx + 4, g(8).yt - 13], g(10).cx + 3, g(8).yt - 16, dQw),
+    arenaArcSvg([g(11).cx, g(11).yt - 16], [g(11).cx - 9, g(8).yt - 26], [g(8).cx + 22, g(8).yt - 26], [g(8).cx + 4, g(8).yt - 15], g(10).cx + 3, g(8).yt - 20, dQw),
     // LongCat-Image-Edit (9) -> CaP (LongCat) (5)
-    arenaArcSvg([g(9).cx, g(9).yt - 14], [g(9).cx - 16, g(5).yt - 40], [g(5).cx + 32, g(5).yt - 38], [g(5).cx + 4, g(5).yt - 13], g(8).cx - 4, g(5).yt - 25, dLc),
+    arenaArcSvg([g(9).cx, g(9).yt - 16], [g(9).cx - 17, g(5).yt - 48], [g(5).cx + 34, g(5).yt - 46], [g(5).cx + 4, g(5).yt - 15], g(8).cx - 4, g(5).yt - 30, dLc),
     // MiniMax-H3-Image (7) -> CaP (MiniMax-H3) (2)
-    arenaArcSvg([g(7).cx, g(7).yt - 14], [g(7).cx - 12, g(2).yt - 27], [g(2).cx + 44, g(2).yt - 23], [g(2).cx + 6.5, g(2).yt - 13.5], (g(4).cx + g(5).cx) / 2, g(2).yt - 20, dH3),
+    arenaArcSvg([g(7).cx, g(7).yt - 16], [g(7).cx - 12, g(2).yt - 33], [g(2).cx + 46, g(2).yt - 28], [g(2).cx + 7, g(2).yt - 15.5], (g(4).cx + g(5).cx) / 2, g(2).yt - 24, dH3),
     // CaP (MiniMax-H3) (2) -> CaP (MiniMax-H3 TTS) (0)
-    arenaArcSvg([g(2).cx - 2, g(2).yt - 14.5], [g(2).cx - 5, 13], [g(0).cx + 26, 12.5], [g(0).cx + 4, g(0).yt - 13], g(2).cx - 9, 22, dTts),
+    arenaArcSvg([g(2).cx - 2, g(2).yt - 16.5], [g(2).cx - 5, 16], [g(0).cx + 26, 15.5], [g(0).cx + 4.5, g(0).yt - 15], g(2).cx - 9, 26, dTts),
   ].join("");
 
-  return `<svg class="ar-svg" viewBox="0 0 506 226" role="img" aria-label="GEditBench v2 Elo bar chart">${ticks}${bars}${baseline}${labels}${arcs}</svg>`;
+  return `<svg class="ar-svg" viewBox="-14 0 516 264" role="img" aria-label="GEditBench v2 Elo bar chart">${ticks}${bars}${baseline}${labels}${arcs}</svg>`;
 }
 
 function benchTop() {
