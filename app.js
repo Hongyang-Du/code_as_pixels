@@ -2434,16 +2434,18 @@ const BENCH = {
     heads: [["LME-Bench (10 turns, %)", 4], ["MSE-Bench (5 turns, %)", 3], ["EdiVal-Bench (3 turns, %)", 3]],
     cols: [["SR@3", 1], ["SR@5", 1], ["SR@8", 1], ["SR@10", 1], ["SR@1", 1], ["SR@3", 1], ["SR@5", 1], ["SR@3", 2], ["Obj-DINO", 2], ["Bg-DINO", 2]],
     rows: [
-      ["Ours (training-free, frozen T2I)", ["qwen", "lcat", "flux"]],
-      ["Closed-source models", ["gpt", "nano2", "nanov1"]],
+      ["Ours (training-free, frozen T2I)", ["h3", "qwen", "lcat", "flux"]],
+      ["Closed-source models", ["gpt", "nano3", "nano2", "nanov1"]],
       ["Multi-turn fine-tuned editors", ["mtforcing", "mtopsd", "vincie"]],
-      ["Single-turn recursive editors", ["qie2511", "kontext", "qie", "longcat"]],
+      ["Single-turn recursive editors", ["qie2511", "kontext", "qie", "longcat", "h3base"]],
     ],
     v: {
+      h3: [100.0, 100.0, 99.0, 96.0, 100.0, 97.0, 96.0, null, null, null],
       qwen: [99.0, 98.0, 98.0, 98.0, 100.0, 95.0, 85.0, 37.24, 90.02, 96.34],
       lcat: [99.0, 99.0, 98.0, 92.0, 99.0, 94.0, 88.0, 37.94, 89.99, 96.56],
       flux: [96.0, 96.0, 93.0, 90.0, 98.0, 94.0, 79.0, 40.03, 90.64, 95.93],
       gpt: [100.0, 100.0, 100.0, 99.0, 98.0, 97.0, 97.0, 37.06, 84.76, 94.64],
+      nano3: [97.0, 95.0, 87.0, 86.0, 97.0, 93.0, 88.0, 42.13, 87.59, 94.68],
       nano2: [100.0, 99.0, 96.0, 92.0, 98.0, 97.0, 89.0, 38.61, 85.25, 91.97],
       nanov1: [74.0, 66.0, 61.0, 51.0, 99.0, 96.0, 89.0, 35.35, 84.38, 94.58],
       mtforcing: [100.0, 100.0, 93.0, 83.0, 98.0, 94.0, 90.0, 38.99, 82.99, 92.66],
@@ -2453,6 +2455,7 @@ const BENCH = {
       kontext: [77.0, 54.0, 14.0, 3.0, 92.0, 71.0, 55.0, 16.61, 85.29, 95.14],
       qie: [86.0, 23.0, 5.0, 2.0, 95.0, 76.0, 47.0, 22.55, 68.51, 87.45],
       longcat: [79.0, 32.0, 6.0, 1.0, 99.0, 57.0, 22.0, 28.67, 75.55, 88.85],
+      h3base: [67.0, 33.0, 3.0, 0.0, 94.0, 63.0, 34.0, 21.33, 76.25, 89.71],
     },
   },
   // Masking & unified velocity ablation (Paper Table 2, Qwen-Image on GEdit-Bench v1).
@@ -2561,17 +2564,18 @@ function benchTopModel(ours) {
 }
 
 const ARENA_BARS = [
-  { id: "h3_tts",  label: "CaP (MiniMax-H3 TTS)", color: "#1d5fd6", icon: "cap",     cap: true },
-  { id: "nano3",   label: "Nano-Banana-3",        color: "#269a4e", icon: "google",  cap: false },
-  { id: "h3",      label: "CaP (MiniMax-H3)",     color: "#1d5fd6", icon: "cap",     cap: true },
-  { id: "nano2",   label: "Nano-Banana-2",        color: "#269a4e", icon: "google",  cap: false },
-  { id: "gpt",     label: "GPT-Image-2 medium",   color: "#23262b", icon: "openai",  cap: false },
-  { id: "lcat",    label: "CaP (LongCat)",        color: "#1d5fd6", icon: "cap",     cap: true },
-  { id: "nanov1",  label: "Nano-Banana",          color: "#269a4e", icon: "google",  cap: false },
-  { id: "h3base",  label: "MiniMax-H3-Image",     color: "#e83e5c", icon: "minimax", cap: false },
-  { id: "qwen",    label: "CaP (Qwen)",           color: "#1d5fd6", icon: "cap",     cap: true },
-  { id: "longcat", label: "LongCat-Image-Edit",   color: "#ffc300", icon: "longcat", cap: false },
-  { id: "qie",     label: "Qwen-Image-Edit",      color: "#6c5ce7", icon: "qwen",    cap: false },
+  { id: "h3_tts",  label: "CaP (MiniMax-H3 TTS)", color: "#1d5fd6", icon: "cap",       cap: true },
+  { id: "nano3",   label: "Nano-Banana-3",        color: "#269a4e", icon: "google",    cap: false },
+  { id: "h3",      label: "CaP (MiniMax-H3)",     color: "#1d5fd6", icon: "cap",       cap: true },
+  { id: "nano2",   label: "Nano-Banana-2",        color: "#269a4e", icon: "google",    cap: false },
+  { id: "gpt",     label: "GPT-Image-2 medium",   color: "#23262b", icon: "openai",    cap: false },
+  { id: "lcat",    label: "CaP (LongCat)",        color: "#1d5fd6", icon: "cap",       cap: true },
+  { id: "nanov1",  label: "Nano-Banana",          color: "#269a4e", icon: "google",    cap: false },
+  { id: "h3base",  label: "MiniMax-H3-Image",     color: "#e83e5c", icon: "minimax",   cap: false },
+  { id: "qwen",    label: "CaP (Qwen)",           color: "#1d5fd6", icon: "cap",       cap: true },
+  { id: "longcat", label: "LongCat-Image-Edit",   color: "#ffc300", icon: "longcat",   cap: false },
+  { id: "code",    label: "Code edit only",       color: "#eff6ff", icon: "code_only", cap: false, isCode: true },
+  { id: "qie",     label: "Qwen-Image-Edit",      color: "#6c5ce7", icon: "qwen",      cap: false },
 ];
 
 function arenaIconSvg(kind, cx, cy) {
@@ -2579,6 +2583,9 @@ function arenaIconSvg(kind, cx, cy) {
   const ty = (cy - 5.5).toFixed(2);
   if (kind === "cap") {
     return `<g transform="translate(${tx},${ty})"><rect width="11" height="11" rx="2.5" fill="#1d5fd6"/><rect x="7.6" y="1" width="1.1" height="1.1" rx=".25" fill="#93c5fd"/><rect x="9" y="1" width="1.1" height="1.1" rx=".25" fill="#fff"/><rect x="9" y="2.4" width="1.1" height="1.1" rx=".25" fill="#93c5fd"/><path d="M3.7 4.4 1.8 6 3.7 7.6M7.3 4.4 9.2 6 7.3 7.6M6.1 3.7 4.9 8.3" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  }
+  if (kind === "code_only") {
+    return `<g transform="translate(${tx},${ty})"><rect x=".5" y=".5" width="10" height="10" rx="2.3" fill="#eff6ff" stroke="#1d5fd6" stroke-width=".95"/><path d="M3.7 3.9 1.7 5.5 3.7 7.1M7.3 3.9 9.3 5.5 7.3 7.1M6.1 3.2 4.9 7.8" fill="none" stroke="#1d5fd6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   }
   if (kind === "google") {
     return `<g transform="translate(${tx},${ty}) scale(0.458)"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></g>`;
@@ -2616,7 +2623,7 @@ function arenaArcSvg(p0, p1, p2, p3, px, py, text) {
 
 function buildArenaSvg(e, ELO) {
   const yBase = 148, yPerElo = 0.805;
-  const x0Start = 72, xStep = 39.2, bw = 23.5, br = 3.5;
+  const x0Start = 72, xStep = 35.6, bw = 21.2, br = 3.5;
   const yOf = (v) => yBase - (v - 1000) * yPerElo;
 
   const ticks = [1000, 1040, 1080, 1120].map((tv) => {
@@ -2635,42 +2642,43 @@ function buildArenaSvg(e, ELO) {
     geom.push({ cx, yt, v });
     const r = Math.min(br, h);
     const path = `M${x0.toFixed(1)} ${yBase} V${(yt + r).toFixed(1)} Q${x0.toFixed(1)} ${yt.toFixed(1)} ${(x0 + r).toFixed(1)} ${yt.toFixed(1)} H${(x0 + bw - r).toFixed(1)} Q${(x0 + bw).toFixed(1)} ${yt.toFixed(1)} ${(x0 + bw).toFixed(1)} ${(yt + r).toFixed(1)} V${yBase} Z`;
-    const valFill = b.cap ? "#1d5fd6" : "#0f172a";
-    const lblFill = b.cap ? "#1d5fd6" : "#374151";
-    const lblWt = b.cap ? "700" : "500";
+    const valFill = (b.cap || b.isCode) ? "#1d5fd6" : "#0f172a";
+    const strokeAttr = b.isCode ? ` stroke="#1d5fd6" stroke-width="1.3"` : "";
     return `<g class="ar-bar" tabindex="0" data-tip="elo:${b.id}">`
-      + `<rect x="${(x0 - 5).toFixed(1)}" y="14" width="${(bw + 10).toFixed(1)}" height="210" fill="transparent"/>`
-      + `<path class="ar-rect" d="${path}" fill="${b.color}" style="transform-origin:${cx.toFixed(1)}px ${yBase}px"/>`
-      + `<text x="${cx.toFixed(1)}" y="${(yt - 3.5).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${valFill}">${benchNum(v, 1)}</text>`
+      + `<rect x="${(x0 - 4).toFixed(1)}" y="14" width="${(bw + 8).toFixed(1)}" height="210" fill="transparent"/>`
+      + `<path class="ar-rect" d="${path}" fill="${b.color}"${strokeAttr} style="transform-origin:${cx.toFixed(1)}px ${yBase}px"/>`
+      + `<text x="${cx.toFixed(1)}" y="${(yt - 3.5).toFixed(1)}" text-anchor="middle" font-size="7.8" font-weight="700" fill="${valFill}">${benchNum(v, 1)}</text>`
       + arenaIconSvg(b.icon, cx, yBase + 9.2)
       + `</g>`;
   }).join("");
 
+  const baseline = `<line x1="62" y1="${yBase}" x2="494" y2="${yBase}" stroke="#cbd5e1" stroke-width="1.15"/>`;
+
   const labels = ARENA_BARS.map((b, i) => {
     const cx = geom[i].cx;
-    const lblFill = b.cap ? "#1d5fd6" : "#374151";
+    const lblFill = (b.cap || b.isCode) ? "#1d5fd6" : "#374151";
     const lblWt = b.cap ? "700" : "500";
-    return `<g class="ar-bar" data-tip="elo:${b.id}" transform="translate(${(cx + 2).toFixed(1)},${yBase + 20.5}) rotate(-36)"><text x="0" y="0" text-anchor="end" font-size="7.7" font-weight="${lblWt}" fill="${lblFill}">${escapeHtml(b.label)}</text></g>`;
+    return `<g class="ar-bar" data-tip="elo:${b.id}" transform="translate(${(cx + 2).toFixed(1)},${yBase + 20.5}) rotate(-36)"><text x="0" y="0" text-anchor="end" font-size="7.6" font-weight="${lblWt}" fill="${lblFill}">${escapeHtml(b.label)}</text></g>`;
   }).join("");
 
   const g = (idx) => geom[idx];
   const dTts = `+${benchNum(g(0).v - g(2).v, 1)}`;
   const dH3  = `+${benchNum(g(2).v - g(7).v, 1)}`;
   const dLc  = `+${benchNum(g(5).v - g(9).v, 1)}`;
-  const dQw  = `+${benchNum(g(8).v - g(10).v, 1)}`;
+  const dQw  = `+${benchNum(g(8).v - g(11).v, 1)}`;
 
   const arcs = [
-    // Qwen-Image-Edit (10) -> CaP (Qwen) (8)
-    arenaArcSvg([g(10).cx, g(10).yt - 14], [g(10).cx - 9, g(8).yt - 22], [g(8).cx + 22, g(8).yt - 22], [g(8).cx + 4, g(8).yt - 13], g(9).cx + 8, g(8).yt - 18, dQw),
+    // Qwen-Image-Edit (11) -> CaP (Qwen) (8)
+    arenaArcSvg([g(11).cx, g(11).yt - 14], [g(11).cx - 9, g(8).yt - 22], [g(8).cx + 22, g(8).yt - 22], [g(8).cx + 4, g(8).yt - 13], g(10).cx + 3, g(8).yt - 16, dQw),
     // LongCat-Image-Edit (9) -> CaP (LongCat) (5)
-    arenaArcSvg([g(9).cx, g(9).yt - 14], [g(9).cx - 16, g(5).yt - 40], [g(5).cx + 34, g(5).yt - 38], [g(5).cx + 4, g(5).yt - 13], g(6).cx + 10, g(5).yt - 32.5, dLc),
+    arenaArcSvg([g(9).cx, g(9).yt - 14], [g(9).cx - 16, g(5).yt - 40], [g(5).cx + 32, g(5).yt - 38], [g(5).cx + 4, g(5).yt - 13], g(8).cx - 4, g(5).yt - 25, dLc),
     // MiniMax-H3-Image (7) -> CaP (MiniMax-H3) (2)
-    arenaArcSvg([g(7).cx, g(7).yt - 14], [g(7).cx - 12, g(2).yt - 27], [g(2).cx + 46, g(2).yt - 23], [g(2).cx + 7, g(2).yt - 13.5], (g(4).cx + g(5).cx) / 2, g(2).yt - 20, dH3),
+    arenaArcSvg([g(7).cx, g(7).yt - 14], [g(7).cx - 12, g(2).yt - 27], [g(2).cx + 44, g(2).yt - 23], [g(2).cx + 6.5, g(2).yt - 13.5], (g(4).cx + g(5).cx) / 2, g(2).yt - 20, dH3),
     // CaP (MiniMax-H3) (2) -> CaP (MiniMax-H3 TTS) (0)
-    arenaArcSvg([g(2).cx - 2.5, g(2).yt - 14.5], [g(2).cx - 9, 15.5], [g(0).cx + 28, 15], [g(0).cx + 4.5, g(0).yt - 13], g(2).cx - 16, 25, dTts),
+    arenaArcSvg([g(2).cx - 2, g(2).yt - 14.5], [g(2).cx - 5, 13], [g(0).cx + 26, 12.5], [g(0).cx + 4, g(0).yt - 13], g(2).cx - 9, 22, dTts),
   ].join("");
 
-  return `<svg class="ar-svg" viewBox="0 0 506 226" role="img" aria-label="GEditBench v2 Elo bar chart">${ticks}${bars}${labels}${arcs}</svg>`;
+  return `<svg class="ar-svg" viewBox="0 0 506 226" role="img" aria-label="GEditBench v2 Elo bar chart">${ticks}${bars}${baseline}${labels}${arcs}</svg>`;
 }
 
 function benchTop() {
@@ -2730,7 +2738,7 @@ const RADAR = {
     axes: [[0, "LME-Bench", "SR@3, %", 0, 100, "LME@3"], [1, "LME-Bench", "SR@5, %", 0, 100, "LME@5"], [2, "LME-Bench", "SR@8, %", 0, 100, "LME@8"], [3, "LME-Bench", "SR@10, %", 0, 100, "LME@10"],
       [6, "MSE-Bench", "SR@5, %", 0, 100, "MSE@5"], [7, "EdiVal", "SR@3, %", 0, 100, "EdiVal@3"], [8, "EdiVal", "Obj-DINO", 0, 100, "Obj-DINO"], [9, "EdiVal", "Bg-DINO", 0, 100, "Bg-DINO"]],
     best: 1.0,
-    series: [["qwen", "a", true], ["lcat", "b", true], ["flux", "f", false], ["gpt", "c", true], ["nano2", "d", false], ["mt", "e", true], ["tuned", "n", true]],
+    series: [["qwen", "a", true], ["lcat", "b", true], ["flux", "f", false], ["gpt", "c", true], ["nano3", "d", true], ["nano2", "f", false], ["mt", "e", true], ["tuned", "n", true]],
   },
 };
 // The kinds drawn as one outline, as [name in the legend, name beside the model that leads an axis].
