@@ -31,7 +31,9 @@
   <a href="https://huggingface.co/datasets/Hongyang-Du/code-as-pixels">
     <img src="https://img.shields.io/badge/HF%20Dataset-code--as--pixels-ffd21e?logo=huggingface&logoColor=black" alt="HF Dataset"/>
   </a>
-  <img src="https://img.shields.io/badge/Paper-Coming%20Soon-b31b1b?logo=arxiv&logoColor=white" alt="Paper Coming Soon"/>
+  <a href="https://arxiv.org/abs/2612.17346">
+    <img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b?logo=arxiv&logoColor=white" alt="arXiv 2612.17346"/>
+  </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT License"/>
   </a>
@@ -332,6 +334,17 @@ code_as_pixels/
 │   └── utils/                 # Atomic I/O and contact-sheet visualizers
 ├── scripts/                   # Model downloader, TI2I benchmark manifest builder, static GH-Pages bundler
 └── tests/                     # Core CPU unit tests + end-to-end T2I & TI2I Studio API tests
+```
+
+## Citation
+
+```bibtex
+@article{du2026codeaspixels,
+  title={Code as Pixels: Language Model Programs for Better Image Diffusion},
+  author={Du, Hongyang and Xie, Yunfei and Wan, Cheng and Cong, Xiaoyan and Gui, Shihang and Zhao, Shitian and Guizilini, Vitor and Wei, Chen and Ye, Junjie and Wang, Yue},
+  journal={arXiv preprint arXiv:2612.17346},
+  year={2026}
+}
 ```
 
 ## License
