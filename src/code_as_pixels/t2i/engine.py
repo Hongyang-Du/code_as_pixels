@@ -69,7 +69,7 @@ class T2IConfig:
     samples: int = 1
     view_size: int = 512
     max_edits: int = 2
-    vlm_backend: str = "openai"  # openai | codex
+    vlm_backend: str = "openai"  # openai | anthropic | codex
     vlm_model: str = "gpt-6.2-sol"
     vlm_reasoning: str = "medium"
     vlm_timeout: int = 240

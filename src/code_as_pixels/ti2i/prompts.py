@@ -282,7 +282,7 @@ class TI2IConfig:
     best_of_k: int = 1  # Multi-seed Best-of-K visual tournament per diffusion round (1 = disabled)
     prompt_mode: str = "agent"  # agent | fixed_instruction
     enable_style_ref_color: bool = True
-    vlm_backend: str = "openai"  # openai | codex
+    vlm_backend: str = "openai"  # openai | anthropic | codex
     vlm_model: str = "gpt-6.2-sol"
     vlm_reasoning: str = "medium"
     vlm_timeout: int = 240
@@ -503,14 +503,24 @@ V2 PROFILE EXTENSIONS (optional):
 """
 
 H3_CRAFT_POLICY = """
-EMPIRICALLY VERIFIED HARNESS RULES (FOLLOW STRICTLY):
-1. **NEVER pair Dual-Reference (`start_step = 0, beta > 0.05`) with `region_mode = "global"`!** Global Dual-Reference leaks 2D draft artifacts across untouched regions. Whenever `start_step = 0` and `beta > 0.05`, ALWAYS use a localized mask (`region_mode = "draft_mask"` or semantic soft mask); for truly global edits (`region_mode = "global"`), ALWAYS set `beta = 0.0` (single `<Picture 1>` reference + rich Context-IR prompt).
-2. **Harmonize code drafts on natural photos with Masked Latent SDEdit (`start_step = 2` or `3`, `beta = 0.95`, `region_mode = "draft_mask"`):** For text/signs on natural photos, in-image text translation, or localized photo compositing, render the clean code draft via masked SDEdit so H3 integrates lighting, texture, perspective, and grain naturally while keeping outside pixels 100% lossless. Reserve `mode = "code_only"` strictly for crisp flat digital charts/diagrams or `CHAIN_CODE_ON_OUTPUT` lossless restoration from `ORIG_IMG`. Do NOT follow a `code_only` or SDEdit pass with sloppy `CHAIN_CODE_ON_OUTPUT` cutouts.
-3. **NEVER paste original pixels back (`CHAIN_CODE_ON_OUTPUT`) on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits!** Pasting unenhanced or unmoved source pixels onto those global edits destroys quality and consistency. Reserve `CHAIN_CODE_ON_OUTPUT` strictly for restoring clearly separable untouched faces/text/objects after a localized or background edit.
-4. **MAXIMIZE VISUAL CRAFT, TONAL RICHNESS & ENVIRONMENTAL DETAIL:**
-   - For creative synthesis, style reference/transfer, line-art colorization, character/object placement, background replacement, and open-set scenes: NEVER produce pale, washed-out, flat, sparse, or minimalist renders.
-   - Explicitly specify in `tar_prompt`: rich authentic color saturation and tonal contrast, crisp focus and fine micro-texture, natural directional lighting with realistic highlights/shadows/reflections, and cohesive environmental detail across foreground, midground, and background.
-   - For line-art colorization, render full, rich, vibrant color and crisp volumetric shading across the entire scene (including detailed background elements) unless pale watercolor is explicitly requested.
+EMPIRICALLY VERIFIED H3 v5 HARNESS RULES (FOLLOW STRICTLY):
+1. **NEVER pair Dual-Reference (`start_step = 0, beta > 0.05`) with `region_mode = "global"`!** Global Dual-Reference leaks 2D draft artifacts across untouched regions. Whenever `start_step = 0` and `beta > 0.05`, ALWAYS use a localized mask (`region_mode = "draft_mask"` or semantic soft mask — ideal for multi-element or luminous localized edits where `<Picture 2>` sets exact layout and H3 synthesizes realistic lighting/shadows). For truly global edits (`region_mode = "global"`), set `beta = 0.0` (single `<Picture 1>` reference + exhaustive Context-IR prompt) — EXCEPT for Geometric Crop/Zoom SDEdit in Rule 2 below.
+2. **Camera Motion / Zoom-In / Pan / Re-Framing via Geometric Code + Crisp `s = 3` SDEdit Super-Resolution:**
+   - When the instruction requests zooming in, pushing closer, panning, or re-framing onto content already visible inside `<Picture 1>`: write clean Python geometric crop/zoom/pan code (`upgrade_initial_code = true`) executing a decisive, unmistakable framing change (e.g., 1.8x–2.5x crop or moving the subject decisively to the requested edge/third, NEVER a timid 10% shift), and run **Global Latent SDEdit (`start_step = 3`, `beta = 1.0`, `region_mode = "global"`)** so H3 super-resolves the exact geometric frame into razor-sharp, high-acuity 4MP photorealism (prefer `start_step = 3` over `4` on >1.8x crops so fine textures reconstruct crisply instead of looking soft).
+   - When the instruction requests zooming out, dolly-back, camera orbit, panning to reveal wide new scenery, or 3D viewpoint changes outside the original frame, use **Native Context-IR H3 (`start_step = 0, beta = 0.0, region_mode = "global"`)** with a bold, unmistakable framing/viewpoint change.
+3. **Typography, Translation, AR/UI Graphics & Exact Data Charts:**
+   - **Data charts, bar/line/pie plots, tables, and numerical diagrams:** ALWAYS use exact Python code (`upgrade_initial_code = true`) for exact numbers, bars, legends, and clean typography (`code_only` for crisp flat digital charts, or masked `start_step = 3, beta = 0.95, region_mode = "draft_mask"` if embedded in a natural photo).
+   - **In-image text translation, dense/multi-line/perspective typography, AND futuristic AR HUDs, holographic overlays, posters, magazines, or packaging:** do **NOT** draw crude opaque flat PIL rectangles or cramped `sdedit` text boxes. Start Round 1 with **Native Context-IR H3 (`start_step = 0, beta = 0.0, region_mode = "global"`)**, exhaustively transcribing EVERY visible source text string and its exact target translation/label verbatim (specifying sleek translucent glassmorphic HUD/editorial design or matching original font weight, color, perspective, curvature, lighting, and surface material). In Round 2, use `CHAIN_CODE_ON_OUTPUT` ONLY to restore any drifted non-text faces/objects/regions from `ORIG_IMG` losslessly.
+   - **Single localized non-translation photo edits** (object add/remove/replace, localized sign edit, localized color/material swap): harmonize clean Python drafts with Masked Latent SDEdit (`start_step = 3` or `2`, `beta = 0.95`, `region_mode = "draft_mask"`) or Dual-Reference (`start_step = 0, beta = 1.0, region_mode = "draft_mask"` for luminous/3D additions) — NEVER leave raw 0-diffusion `code_only` on natural photos, and do NOT follow a `code_only` or SDEdit pass with sloppy `CHAIN_CODE_ON_OUTPUT` cutouts.
+4. **FLAGSHIP OPTICAL SHARPNESS, RICH AESTHETIC CRAFT, ENVIRONMENTAL RELIGHTING & LINE-ART DEPTH:**
+   - **High-Acuity Visual Quality:** NEVER produce soft, hazy, muddy, flat, sparse, or washed-out renders. Explicitly command razor-sharp optical micro-detail, crisp high-frequency surface textures (skin pores, fabric weave, hair strands, foliage, stone/metal grain), rich authentic color saturation and clean tonal contrast, natural directional lighting with realistic highlights/shadows/reflections, and dense cohesive environmental detail across foreground, midground, and background (preserve a muted/pastel palette only when `<Picture 1>` explicitly exhibits a soft pastel/desaturated artistic style to match).
+   - **Reference Recontextualization (Object / Character / Style Reference & Open-Set):** Distinguish in-place editing from reference-based scene generation. When `<Picture 1>` supplies a reference character, object, or style for a brand-new scene, do NOT lock `<Picture 1>`'s original background or stiff layout: begin `tar_prompt` by exhaustively itemizing every distinctive visual trait of `<Picture 1>` (facial features, hair/fur, clothing colors/patterns/logos, object shape/materials, or exact brushwork/grain/palette/medium), and frame the referenced subject/object prominently and cleanly.
+   - **Mandatory Full Environmental Relighting (Background Change / Object & Character Reference):** Explicitly command H3 to completely re-light the subject/object to match the new environment's ambient light, color temperature, soft bounce light, and realistic contact shadows — NEVER carry over mismatched harsh sunlight, forest shadow blotches, or studio glare from `<Picture 1>` onto the new scene.
+   - **Line-Art / Sketch Colorization:** Transform black-and-white sketches/line drawings into fully realized, vibrantly colored, dimensionally shaded painterly or photorealistic artwork with soft directional lighting, volumetric shadows, atmospheric depth, and crisp surface textures — smoothly dissolving harsh raw black coloring-book ink outlines unless flat cartoon/comic cel-shading is explicitly requested.
+5. **DECISIVE OPTICAL ENHANCEMENT, HIGH-PRESERVATION TONE GRADING & STRICT `CHAIN_CODE_ON_OUTPUT` BOUNDARY:**
+   - For **deblurring, motion-blur removal, sharpening, or photo restoration**: NEVER write timid prompts. Command aggressive optical deblurring, crisp motion-freeze shutter clarity, fine natural micro-texture reconstruction, rich balanced dynamic range, and complete elimination of motion blur, defocus haze, and compression noise while strictly locking exact identity, pose, and composition. Carefully read and **transcribe verbatim EVERY visible or semi-blurry text string, sign, or logo in `<Picture 1>`** inside `tar_prompt` so diffusion restores razor-sharp exact spelling.
+   - For **pure tone/color/lighting mood transfers** where scene geometry must stay unchanged, explicitly lock every subject's exact face, pose, clothing, and background geometry so Visual Consistency stays razor-tight.
+   - **NEVER paste original pixels back (`CHAIN_CODE_ON_OUTPUT`)** on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits. Reserve `CHAIN_CODE_ON_OUTPUT` strictly for restoring clearly separable untouched faces/objects/regions after a localized, background, or text-translation edit.
 """
 
 T2I_CRAFT_POLICY = """
@@ -620,12 +630,13 @@ def build_review_prompt(
     if round_idx == 1 and max_rounds > 1:
         if backbone == "h3":
             r1_bar = (
-                "\nROUND-1 QUALITY BAR (ELEVATE VISUAL QUALITY, RICHNESS & ADHERENCE):\n"
+                "\nROUND-1 QUALITY BAR (ELEVATE IF, VISUAL QUALITY & CONSISTENCY TO FLAGSHIP LEVEL):\n"
                 "- Remember final selection compares ALL rounds side-by-side and always keeps Round 1 if later rounds are not strictly better.\n"
-                "- Visual Quality & Richness: if Image 3 looks pale, washed-out, flat, softly blurred, or sparsely composed, run Round 2 (`TUNE_SAMPLER`) with a richer, higher-contrast, better-lit Context-IR `tar_prompt`.\n"
-                "- Harmonize natural-photo `code_only`: if Round 1 used pure `code_only` on a natural photo (signs/text translation/photo compositing), run Round 2 with Masked Latent SDEdit (`start_step = 2` or `3`, `beta = 0.95`, `region_mode = \"draft_mask\"`).\n"
-                "- NEVER use `CHAIN_CODE_ON_OUTPUT` on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits.\n"
-                "- `ACCEPT` at Round 1 ONLY if Image 3 is already top-tier across Visual Consistency, Instruction Following, AND Visual Quality.\n"
+                "- Instruction Completeness & Boldness: if ANY requested objects, translations, camera zoom/framing changes, motion-freeze sharpness, style cues, or details are missing, timid, or cramped, fix them decisively in Round 2 (e.g., use exact Python geometric crop/pan + Global SDEdit `start_step = 3, beta = 1.0, region_mode = \"global\"` for timid zoom-in/pan, or exhaustive `<Picture 1>` anatomy anchoring + bold composition for reference/open-set scenes).\n"
+                "- Visual Quality & Natural Aesthetic Craft: if Image 3 looks artificially oversaturated/HDR-bloomed, pale/washed-out, flat/coloring-book-outlined, poorly re-lit (carrying mismatched source shadows), crudely overlaid with flat PIL boxes, softly blurred, or plasticky, run Round 2 (`TUNE_SAMPLER`) with crisp optical detail, natural filmic lighting, accurate `<Picture 1>` medium/palette harmony, and full environmental relighting.\n"
+                "- Harmonize natural-photo `code_only`: if Round 1 used pure `code_only` on a natural photo (non-chart localized edit), run Round 2 with Masked Latent SDEdit (`start_step = 3` or `2`, `beta = 0.95`, `region_mode = \"draft_mask\"`) or Dual-Reference (`start_step = 0, beta = 1.0, region_mode = \"draft_mask\"` for luminous/3D elements).\n"
+                "- Visual Consistency & `CHAIN_CODE_ON_OUTPUT` boundary: on localized, background, or text-translation edits where a separable untouched face/object/region drifted, restore it losslessly from `ORIG_IMG`; NEVER use `CHAIN_CODE_ON_OUTPUT` on global enhancement/deblurring, camera motion/re-framing, or full-canvas style transfer/reference edits, and NEVER output `start_step = 0, beta > 0.05` with `region_mode = \"global\"`.\n"
+                "- `ACCEPT` at Round 1 ONLY if Image 3 is already flagship-tier across Instruction Following, Visual Quality & craft, AND Visual Consistency.\n"
             )
         else:
             r1_bar = (
@@ -700,9 +711,10 @@ ATTACHED IMAGES (judge purely visually; do not assume later rounds are better):
 - Image 1 = ORIGINAL source image
 {desc}
 
-RUBRIC:
-1. Primary: convincingly, completely, and naturally fulfills "{instruction}". Never pick a near-unchanged failure just because PSNR is high.
-2. Secondary: preserves untouched background, subject identity, text/logos, and natural texture.
+RUBRIC (evaluate all 3 pillars rigorously):
+1. **Instruction Following**: choose a candidate that completely, unmistakably, and accurately fulfills EVERY part of "{instruction}" (exact wording/translation, decisive camera framing, requested style/lighting/objects). Never prefer a barely-edited or timid candidate simply because it stays closer to Image 1.
+2. **Visual Quality & Natural Aesthetic Craft**: strongly prefer authentic, natural, filmic/photographic or medium-faithful color harmony, realistic environmental relighting and contact shadows, razor-sharp optical focus, crisp typography and anatomy, and balanced uncramped composition — strictly penalize artificial oversaturated AI-HDR bloom, flat black coloring-book outlines, crude flat PIL overlays, blurry/washed-out renders, or visible cut/paste seams.
+3. **Visual Consistency**: among candidates that genuinely fulfill the instruction with strong visual craft, prefer the one that best preserves untouched identity, clothing, background, pose/layout, and fine details from Image 1.
 
 Return a concise 1-2 sentence `reason`, `best_round` (1..{len(rounds_info)}), and `verdict` ("pass"|"partial"|"fail").
 """

@@ -158,6 +158,11 @@ export CAP_MODEL_LONGCAT=/path/to/models/longcat
   export CAP_VLM_MODEL="gpt-6.2-sol"        # optional model override
   # export OPENAI_BASE_URL="https://..."    # optional OpenAI-compatible endpoint
   ```
+- **Anthropic Messages API (`--vlm-backend anthropic`)** — structured JSON schema output with adaptive thinking and USD budget guard (`--vlm-model claude-fable-5-2`):
+  ```bash
+  export ANTHROPIC_API_KEY="sk-ant-..."
+  # export ANTHROPIC_BASE_URL="https://..." # optional Anthropic-compatible endpoint
+  ```
 - **Hardened Codex CLI (`--vlm-backend codex`)** — uses an authenticated local `codex` CLI (`~/.codex/auth.json`) with read-only sandboxing, all tools/web-search disabled, neutral temp image copies, and fail-closed JSON event auditing.
 
 ---

@@ -18,16 +18,16 @@ from .ti2i import TI2IConfig, run_ti2i_batch, run_ti2i_single
 
 
 def _add_vlm_args(ap: argparse.ArgumentParser, default_budget: float = 20.0) -> None:
-    ap.add_argument("--vlm-backend", choices=("openai", "codex"), default="openai", help="VLM agent backend")
+    ap.add_argument("--vlm-backend", choices=("openai", "anthropic", "codex"), default="openai", help="VLM agent backend")
     ap.add_argument(
         "--vlm-model",
         default=os.environ.get("CAP_VLM_MODEL", "gpt-6.2-sol"),
         help="VLM model name (or set CAP_VLM_MODEL)",
     )
-    ap.add_argument("--vlm-reasoning", default="medium", help="Reasoning effort (low|medium|high|none)")
+    ap.add_argument("--vlm-reasoning", default="medium", help="Reasoning effort (low|medium|high|xhigh|max|none)")
     ap.add_argument("--vlm-timeout", type=int, default=240, help="Per-call VLM timeout in seconds")
     ap.add_argument("--vlm-retries", type=int, default=3, help="Retry attempts for transient VLM errors")
-    ap.add_argument("--budget", type=float, default=default_budget, help="Hard USD budget cap for OpenAI API backend")
+    ap.add_argument("--budget", type=float, default=default_budget, help="Hard USD budget cap for API backends")
 
 
 def _cmd_t2i(args: argparse.Namespace) -> None:
@@ -288,9 +288,10 @@ def _cmd_check(_args: argparse.Namespace) -> None:
             print(f"  GPU {idx}:   {props.name} ({props.total_memory / (1024**3):.1f} GB)")
     print(f"Diffusers: {diffusers.__version__}")
     print(f"OpenCV:    {cv2.__version__} | NumPy: {np.__version__}")
-    print(f"OPENAI_API_KEY set: {bool(os.environ.get('OPENAI_API_KEY'))}")
-    print(f"HF_TOKEN set:       {bool(os.environ.get('HF_TOKEN') or os.environ.get('HUGGINGFACE_TOKEN'))}")
-    print(f"codex CLI found:    {bool(shutil.which('codex'))}")
+    print(f"OPENAI_API_KEY set:    {bool(os.environ.get('OPENAI_API_KEY'))}")
+    print(f"ANTHROPIC_API_KEY set: {bool(os.environ.get('ANTHROPIC_API_KEY'))}")
+    print(f"HF_TOKEN set:          {bool(os.environ.get('HF_TOKEN') or os.environ.get('HUGGINGFACE_TOKEN'))}")
+    print(f"codex CLI found:       {bool(shutil.which('codex'))}")
     print("Default model repos:")
     for k, v in DEFAULT_MODEL_REPOS.items():
         env_override = os.environ.get(f"CAP_MODEL_{k.upper()}")
