@@ -604,7 +604,11 @@ def run_ti2i_single(
         source_paths=paths,
         code="",
     )
-    budget = Budget(str(out_path / "vlm_cost.json"), cfg.budget_usd) if cfg.vlm_backend in ("openai", "openai_api") else None
+    budget = (
+        Budget(str(out_path / "vlm_cost.json"), cfg.budget_usd)
+        if cfg.vlm_backend in ("openai", "openai_api", "anthropic", "anthropic_api")
+        else None
+    )
     bb = _load_ti2i_backbone(cfg)
     return _run_single_case(cfg, bb, rec, out_path, threading.Lock(), budget=budget, force=force)
 
@@ -673,7 +677,7 @@ def run_ti2i_batch(
 
     budget = (
         Budget(str(out_path / f"vlm_cost_shard{shard}.json"), cfg.budget_usd)
-        if cfg.vlm_backend in ("openai", "openai_api")
+        if cfg.vlm_backend in ("openai", "openai_api", "anthropic", "anthropic_api")
         else None
     )
     bb = _load_ti2i_backbone(cfg)

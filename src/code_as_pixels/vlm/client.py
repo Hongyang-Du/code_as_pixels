@@ -1,4 +1,4 @@
-"""Unified structured-output VLM client supporting OpenAI Responses API and hardened Codex CLI."""
+"""Unified structured-output VLM client supporting OpenAI Responses API, Anthropic Messages API, and hardened Codex CLI."""
 
 from __future__ import annotations
 
@@ -263,6 +263,166 @@ def call_openai_vlm(
     raise RuntimeError(f"OpenAI VLM failed after {attempts} attempt(s): {last_err}")
 
 
+def _encode_anthropic_image(path: Path, max_edge: int = 1568, max_bytes: int = 3_500_000) -> tuple[str, str]:
+    with Image.open(path) as im:
+        rgb = im.convert("RGB")
+        if max(rgb.size) > max_edge:
+            rgb.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        rgb.save(buf, format="PNG")
+        raw = buf.getvalue()
+        if len(raw) <= max_bytes:
+            return "image/png", base64.b64encode(raw).decode("ascii")
+        for q in (92, 85, 75):
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=q, optimize=True)
+            raw = buf.getvalue()
+            if len(raw) <= max_bytes:
+                return "image/jpeg", base64.b64encode(raw).decode("ascii")
+        return "image/jpeg", base64.b64encode(raw).decode("ascii")
+
+
+def call_anthropic_vlm(
+    prompt: str,
+    images: list[Path],
+    schema: dict,
+    timeout: int = 240,
+    model: str = "claude-fable-5-2",
+    reasoning: str = "medium",
+    retries: int = 3,
+    budget: Budget | None = None,
+    stream_log_path: Path | None = None,
+    max_output_tokens: int = 16384,
+) -> dict:
+    """Invoke the Anthropic Messages API with structured JSON schema output and optional USD budget guard."""
+    import urllib.error
+    import urllib.request
+
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is required for --vlm-backend=anthropic")
+    base_url = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+    url = f"{base_url}/v1/messages"
+
+    content: list[dict] = []
+    for im in images:
+        media_type, b64 = _encode_anthropic_image(Path(im))
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": media_type, "data": b64},
+        })
+    content.append({"type": "text", "text": prompt})
+
+    eff = (reasoning or "").strip().lower()
+    if eff == "xhigh":
+        eff = "max"
+    output_cfg: dict = {"format": {"type": "json_schema", "schema": schema}}
+    if eff in ("low", "medium", "high", "max"):
+        output_cfg["effort"] = eff
+
+    max_tokens = int(max_output_tokens)
+    last_err = ""
+    attempts = max(1, int(retries))
+    for attempt in range(attempts):
+        if budget is not None:
+            budget.reserve(
+                model,
+                est_input_tokens=5000 + 2500 * len(images),
+                max_output_tokens=max_tokens,
+            )
+        payload: dict = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "output_config": output_cfg,
+            "messages": [{"role": "user", "content": content}],
+        }
+        if eff not in ("none", "off", "0"):
+            payload["thinking"] = {"type": "adaptive"}
+
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            method="POST",
+        )
+        retry_after = 0.0
+        try:
+            t0 = time.time()
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_body = resp.read().decode("utf-8")
+            elapsed = round(time.time() - t0, 2)
+            data = json.loads(raw_body)
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if budget is not None and isinstance(usage, dict):
+                budget.charge(
+                    model,
+                    int(usage.get("input_tokens", 0)),
+                    int(usage.get("output_tokens", 0)),
+                )
+            elif budget is not None:
+                budget.release()
+            if stream_log_path is not None:
+                stream_log_path.parent.mkdir(parents=True, exist_ok=True)
+                suff = f".try{attempt}.jsonl" if attempt > 0 else ".jsonl"
+                rec = {
+                    "backend": "anthropic",
+                    "id": data.get("id"),
+                    "model": data.get("model"),
+                    "stop_reason": data.get("stop_reason"),
+                    "usage": usage,
+                    "elapsed_s": elapsed,
+                }
+                stream_log_path.with_suffix(suff).write_text(json.dumps(rec) + "\n")
+            if data.get("stop_reason") == "max_tokens":
+                max_tokens = min(32768, max_tokens + 8192)
+                last_err = f"stop_reason=max_tokens (bumping max_tokens to {max_tokens})"
+            else:
+                text_parts = [
+                    b.get("text", "")
+                    for b in (data.get("content") or [])
+                    if isinstance(b, dict) and b.get("type") == "text"
+                ]
+                raw_text = "".join(text_parts).strip()
+                if not raw_text:
+                    last_err = f"empty text content (stop_reason={data.get('stop_reason')})"
+                else:
+                    return json.loads(raw_text)
+        except BudgetExceeded:
+            raise
+        except urllib.error.HTTPError as e:
+            if budget is not None:
+                budget.release()
+            body = ""
+            try:
+                body = e.read().decode("utf-8", errors="replace")[:800]
+            except Exception:
+                pass
+            if e.code in (400, 401, 403, 404):
+                raise RuntimeError(f"Anthropic VLM fatal HTTP {e.code}: {body}")
+            ra = e.headers.get("retry-after") if e.headers else None
+            if ra:
+                try:
+                    retry_after = float(ra)
+                except ValueError:
+                    retry_after = 0.0
+            last_err = f"HTTP {e.code}: {body}"
+        except Exception as e:
+            if budget is not None:
+                budget.release()
+            last_err = str(e)
+
+        if attempt + 1 < attempts:
+            base_wait = max(retry_after, min(90.0, 5.0 * (2**attempt)))
+            wait_s = round(base_wait + random.uniform(0.5, 3.5), 1)
+            print(f"[vlm:anthropic] retry {attempt + 1}/{attempts} err={last_err[:160]} sleep={wait_s}s", flush=True)
+            time.sleep(wait_s)
+    raise RuntimeError(f"Anthropic VLM failed after {attempts} attempt(s): {last_err}")
+
+
 def call_vlm(
     prompt: str,
     images: list[Path],
@@ -276,8 +436,9 @@ def call_vlm(
     stream_log_path: Path | None = None,
     schema_name: str = "code_as_pixels_vlm",
 ) -> dict:
-    """Unified VLM entry point (`backend`: 'openai' / 'openai_api' or 'codex')."""
+    """Unified VLM entry point (`backend`: 'openai' / 'openai_api', 'anthropic' / 'anthropic_api', or 'codex')."""
     if backend in ("openai", "openai_api"):
+        max_out = 16000 if (reasoning or "").strip().lower() in ("high", "xhigh") else 12000
         return call_openai_vlm(
             prompt,
             images,
@@ -288,6 +449,19 @@ def call_vlm(
             retries=retries,
             budget=budget,
             schema_name=schema_name,
+            max_output_tokens=max_out,
+        )
+    if backend in ("anthropic", "anthropic_api"):
+        return call_anthropic_vlm(
+            prompt,
+            images,
+            schema,
+            timeout=timeout,
+            model=model,
+            reasoning=reasoning,
+            retries=retries,
+            budget=budget,
+            stream_log_path=stream_log_path,
         )
     if backend == "codex":
         return call_codex(
@@ -300,4 +474,4 @@ def call_vlm(
             retries=retries,
             stream_log_path=stream_log_path,
         )
-    raise ValueError(f"Unknown VLM backend: {backend!r}. Choose 'openai' or 'codex'.")
+    raise ValueError(f"Unknown VLM backend: {backend!r}. Choose 'openai', 'anthropic', or 'codex'.")

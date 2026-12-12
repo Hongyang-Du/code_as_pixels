@@ -15,6 +15,8 @@ PRICES: dict[str, tuple[float, float]] = {
     "gpt-4.1": (2.0, 8.0),
     "gpt-4.1-mini": (0.40, 1.60),
     "gpt-4o": (2.5, 10.0),
+    "claude-fable-5-2": (5.0, 25.0),
+    "claude-sonnet-4-6": (3.0, 15.0),
 }
 DEFAULT_PRICE: tuple[float, float] = (2.5, 10.0)
 

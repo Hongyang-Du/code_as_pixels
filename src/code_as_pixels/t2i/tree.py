@@ -145,7 +145,7 @@ class TrajectoryTreeSession:
         self._state_lock = threading.Lock()
         self._budget = (
             Budget(str(self.dir / "vlm_cost.json"), self.cfg.budget_usd)
-            if self.cfg.vlm_backend in ("openai", "openai_api")
+            if self.cfg.vlm_backend in ("openai", "openai_api", "anthropic", "anthropic_api")
             else None
         )
         self.tree_path = self.dir / "tree.json"

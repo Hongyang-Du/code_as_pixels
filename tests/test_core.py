@@ -225,6 +225,8 @@ def test_budget_codex_audit_and_cli_parser():
     assert ns4.command == "ti2i" and ns4.backbone == "h3" and ns4.profile == "v1" and ns4.best_of_k == 1
     ns4_bok = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--backbone", "h3", "--best-of-k", "3", "--out", "/tmp/o"])
     assert ns4_bok.best_of_k == 3
+    ns4_anth = ap.parse_args(["ti2i", "--image", "a.png", "--instruction", "make sky blue", "--backbone", "h3", "--vlm-backend", "anthropic", "--vlm-model", "claude-fable-5-2", "--out", "/tmp/o"])
+    assert ns4_anth.vlm_backend == "anthropic" and ns4_anth.vlm_model == "claude-fable-5-2"
     ns5 = ap.parse_args(["download-models", "h3"])
     assert ns5.command == "download-models" and ns5.models == ["h3"]
 
@@ -484,14 +486,24 @@ def test_v3_harness_policy_h3_guardrail_and_best_of_k(monkeypatch):
     sp = build_seed_select_prompt("vivid colorization", 3)
     assert "Candidate 3" in sp and "Visual Quality & Richness" in sp
 
-    # 2. All verified v3 harness rules present across H3 and T2I backbones
+    # 2. All verified v5 H3 + v3 T2I harness rules and 3-pillar final selector present
+    from code_as_pixels.ti2i.prompts import build_final_select_prompt
+
     p_h3 = build_plan_prompt("colorize line art", (512, 512), "def edit_image(img): return img", 0.0, backbone="h3", profile="v2")
-    assert "NEVER pair Dual-Reference" in p_h3 and "MAXIMIZE VISUAL CRAFT" in p_h3 and "NEVER paste original pixels back" in p_h3
+    assert "NEVER pair Dual-Reference" in p_h3 and "H3 v5 HARNESS RULES" in p_h3
+    assert "Global Latent SDEdit (`start_step = 3`" in p_h3 and "Data charts" in p_h3
+    assert "Mandatory Full Environmental Relighting" in p_h3 and "NEVER paste original pixels back" in p_h3
+    cl_h3_r = clamp_ti2i_config({"mode": "unified_lambda", "region_mode": "global"}, backbone="h3", profile="v2")
+    r1_h3 = build_review_prompt("zoom in", "a photo", 1, 3, (512, 512), 1.0, cl_h3_r, "def edit_image(img): return img", [], backbone="h3", profile="v2")
+    assert "ROUND-1 QUALITY BAR" in r1_h3 and "Instruction Completeness & Boldness" in r1_h3
     p_qw = build_plan_prompt("colorize line art", (512, 512), "def edit_image(img): return img", 0.0, backbone="qwen", profile="v2")
     assert "NEVER rely on pure 0-diffusion `code_only`" in p_qw and "MAXIMIZE VISUAL CRAFT" in p_qw
     cl_q = clamp_ti2i_config({"mode": "unified_lambda", "region_mode": "global"}, backbone="qwen", profile="v2")
     r1_q = build_review_prompt("colorize line art", "a sketch", 1, 3, (512, 512), 1.0, cl_q, "def edit_image(img): return img", [], backbone="qwen", profile="v2")
     assert "ROUND-1 QUALITY BAR" in r1_q
+    fs_prompt = build_final_select_prompt("relight portrait", "global", [{"round": 1}, {"round": 2}])
+    assert "evaluate all 3 pillars rigorously" in fs_prompt
+    assert "Instruction Following" in fs_prompt and "Visual Quality & Natural Aesthetic Craft" in fs_prompt and "Visual Consistency" in fs_prompt
 
     # 3. Mocked end-to-end H3 run testing:
     #    (a) dual_ref[global] runtime guardrail -> beta=0.0 when draft is identity (frac=0)
@@ -598,3 +610,67 @@ def test_v3_harness_policy_h3_guardrail_and_best_of_k(monkeypatch):
         final_arr = np.array(Image.open(td_p / "run_bok" / "final.png"))
         assert int(final_arr[0, 0, 0]) == 80
         assert not list((td_p / "run_bok" / "round1").glob("cand_*.png"))
+
+
+def test_anthropic_vlm_backend_mocked(monkeypatch):
+    """Verify Anthropic Messages API structured-output backend, image encoding, effort mapping, and budget charging."""
+    import json
+    import urllib.request
+    from code_as_pixels.vlm import Budget, call_vlm
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-dummy")
+    captured: dict = {}
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "id": "msg_test_123",
+                "model": "claude-fable-5-2",
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 1200, "output_tokens": 300},
+                "content": [{"type": "text", "text": json.dumps({"winner": 1, "note": "ok"})}],
+            }).encode("utf-8")
+
+    def _fake_urlopen(req, timeout=240):
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        captured["payload"] = json.loads(req.data.decode("utf-8"))
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        im_p = td_p / "im.png"
+        _synthetic_image(64, 64).save(im_p)
+        budget = Budget(str(td_p / "cost.json"), limit_usd=10.0)
+        schema = {
+            "type": "object",
+            "properties": {"winner": {"type": "integer"}, "note": {"type": "string"}},
+            "required": ["winner", "note"],
+            "additionalProperties": False,
+        }
+        out = call_vlm(
+            "pick winner",
+            [im_p],
+            schema,
+            backend="anthropic",
+            model="claude-fable-5-2",
+            reasoning="xhigh",
+            budget=budget,
+            stream_log_path=td_p / "anth_log",
+        )
+        assert out == {"winner": 1, "note": "ok"}
+        assert captured["url"].endswith("/v1/messages")
+        assert captured["payload"]["output_config"]["effort"] == "max"
+        assert captured["payload"]["thinking"] == {"type": "adaptive"}
+        assert captured["payload"]["messages"][0]["content"][0]["type"] == "image"
+        assert budget.state["calls"] == 1 and budget.state["input_tokens"] == 1200 and budget.state["output_tokens"] == 300
+        assert (td_p / "anth_log.jsonl").exists()
+

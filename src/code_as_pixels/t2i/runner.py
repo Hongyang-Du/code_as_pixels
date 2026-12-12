@@ -70,7 +70,11 @@ def run_t2i_single(
         raise ValueError(f"Unknown T2I strategy {cfg.strategy!r}. Choose from {sorted(STRATEGIES)}.")
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-    budget = Budget(str(out_path / "vlm_cost.json"), cfg.budget_usd) if cfg.vlm_backend in ("openai", "openai_api") else None
+    budget = (
+        Budget(str(out_path / "vlm_cost.json"), cfg.budget_usd)
+        if cfg.vlm_backend in ("openai", "openai_api", "anthropic", "anthropic_api")
+        else None
+    )
 
     bb, T = _load_backbone_for_t2i(cfg, has_precomputed_emb=False)
     sig = bb.sigmas(T)
@@ -145,7 +149,7 @@ def run_t2i_batch(
 
     budget = (
         Budget(str(out_path / f"vlm_cost_shard{shard}.json"), cfg.budget_usd)
-        if cfg.vlm_backend in ("openai", "openai_api")
+        if cfg.vlm_backend in ("openai", "openai_api", "anthropic", "anthropic_api")
         else None
     )
     emb_dir = Path(text_emb_dir) if text_emb_dir else None
