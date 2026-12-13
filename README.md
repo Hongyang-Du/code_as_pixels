@@ -136,16 +136,17 @@ code-as-pixels check
 export HF_HOME=/path/to/hf_cache      # pick a disk with >= 100 GB free
 export HF_TOKEN=hf_...                # required for gated FLUX.1-dev
 
-# Download FLUX, Qwen-Image, and LongCat-Image into HF cache
-code-as-pixels download-models flux qwen longcat
+# Download FLUX, Qwen-Image, LongCat-Image, and MiniMax-H3-Image into HF cache
+code-as-pixels download-models flux qwen longcat h3
 
 # Or materialize standalone local directories
-code-as-pixels download-models flux qwen longcat --local-dir ./models
+code-as-pixels download-models flux qwen longcat h3 --local-dir ./models
 
 # Point code-as-pixels to local directories (or pass --model-path)
 export CAP_MODEL_FLUX=/path/to/models/flux
 export CAP_MODEL_QWEN=/path/to/models/qwen
 export CAP_MODEL_LONGCAT=/path/to/models/longcat
+export CAP_MODEL_H3=/path/to/models/h3
 ```
 
 </details>
@@ -331,7 +332,7 @@ code_as_pixels/
 ├── src/code_as_pixels/
 │   ├── cli.py                 # Unified CLI entrypoint (`code-as-pixels`)
 │   ├── backbones/             # Frozen white-box flow backbones (FLUX.1-dev, Qwen-Image, LongCat-Image, MiniMax-H3-Image)
-│   ├── vlm/                   # Structured VLM client (OpenAI Responses API + hardened Codex CLI) & USD Budget
+│   ├── vlm/                   # Structured VLM client (OpenAI Responses, Anthropic Messages, hardened Codex CLI) & USD Budget
 │   ├── sandbox/               # AST-validated subprocess runner, region masks, OpenCV semantic masks, NPR style_filters
 │   ├── t2i/                   # T2I ODE/SDE engine, filmstrip/adaptive/multi-proposal strategies, T2I & TI2I trajectory tree
 │   ├── ti2i/                  # TI2I 4-knob single-channel renderer (flowedit_fresh/unified_lambda/code_only), v1/v2 prompts
