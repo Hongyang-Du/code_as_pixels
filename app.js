@@ -2740,7 +2740,7 @@ const RADAR = {
     axes: [[0, "LME-Bench", "SR@3, %", 0, 100, "LME@3"], [1, "LME-Bench", "SR@5, %", 0, 100, "LME@5"], [2, "LME-Bench", "SR@8, %", 0, 100, "LME@8"], [3, "LME-Bench", "SR@10, %", 0, 100, "LME@10"],
       [6, "MSE-Bench", "SR@5, %", 0, 100, "MSE@5"], [7, "EdiVal", "SR@3, %", 0, 100, "EdiVal@3"], [8, "EdiVal", "Obj-DINO", 0, 100, "Obj-DINO"], [9, "EdiVal", "Bg-DINO", 0, 100, "Bg-DINO"]],
     best: 1.0,
-    series: [["qwen", "a", true], ["lcat", "b", true], ["flux", "f", false], ["gpt", "c", true], ["nano3", "d", true], ["nano2", "f", false], ["mt", "e", true], ["tuned", "n", true]],
+    series: [["h3", "a", true], ["qwen", "b", true], ["lcat", "f", false], ["flux", "f", false], ["gpt", "c", true], ["nano3", "d", true], ["nano2", "f", false], ["mt", "e", true], ["tuned", "n", true]],
   },
 };
 // The kinds drawn as one outline, as [name in the legend, name beside the model that leads an axis].
