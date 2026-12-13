@@ -310,10 +310,10 @@ All evaluations use **GPT-6.2 Sol (medium reasoning)** as the vision-language co
 | Qwen-Image-Edit-2511 *(recursive)* | 44.0 | 7.0 | 38.0 | 34.62 | 71.98 | 90.72 |
 | MT-OPSD *(multi-turn FT)* | 92.0 | 55.0 | 75.0 | 31.29 | 73.34 | 89.94 |
 | MT-Forcing *(multi-turn FT)* | **100.0** | 83.0 | 90.0 | 38.99 | 82.99 | 92.66 |
-| **Code as Pixels (`FLUX.1-dev`)** | 96.0 | 90.0 | 79.0 | <u>40.03</u> | **90.64** | 95.93 |
-| **Code as Pixels (`Qwen-Image`)** | 98.0 | <u>98.0</u> | 85.0 | 37.24 | <u>90.02</u> | <u>96.34</u> |
+| **Code as Pixels (`FLUX.1-dev`)** | 96.0 | 90.0 | 79.0 | 40.03 | **90.64** | 95.93 |
+| **Code as Pixels (`Qwen-Image`)** | 98.0 | <u>98.0</u> | 85.0 | 37.24 | 90.02 | <u>96.34</u> |
 | **Code as Pixels (`LongCat-Image`)** | 99.0 | 92.0 | 88.0 | 37.94 | 89.99 | **96.56** |
-| **Code as Pixels (`MiniMax-H3-Image`)** | **100.0** | 96.0 | <u>96.0</u> | --- | --- | --- |
+| **Code as Pixels (`MiniMax-H3-Image`)** | **100.0** | 96.0 | <u>96.0</u> | <u>41.08</u> | <u>90.60</u> | 96.23 |
 
 ### Qualitative Comparisons
 
