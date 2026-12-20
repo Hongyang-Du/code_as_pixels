@@ -35,7 +35,7 @@
     <img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b?logo=arxiv&logoColor=white" alt="arXiv 2612.17346"/>
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT License"/>
+    <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MITNC-1.0"/>
   </a>
 </p>
 
