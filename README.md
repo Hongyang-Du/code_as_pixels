@@ -25,9 +25,9 @@
 </p>
 
 <p>
-  <a href="https://hongyang-du.github.io/code_as_pixels/"><img src="https://img.shields.io/badge/Project-Blog-0071e3?logo=googlechrome&logoColor=white" alt="Project Blog"/></a>
-  <a href="https://huggingface.co/datasets/Hongyang-Du/code-as-pixels"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF%20Dataset-code--as--pixels-ffd21e" alt="HF Dataset"/></a>
-  <a href="https://arxiv.org/abs/2612.17346"><img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b?logo=arxiv&logoColor=white" alt="arXiv 2612.17346"/></a>
+  <a href="https://hongyang-du.github.io/code_as_pixels/"><img src="https://img.shields.io/badge/Project-Blog-0071e3" alt="Project Blog"/></a>
+  <a href="https://huggingface.co/datasets/Hongyang-Du/code-as-pixels"><img src="https://img.shields.io/badge/HF%20Dataset-code--as--pixels-ffd21e" alt="HF Dataset"/></a>
+  <a href="https://arxiv.org/abs/2612.17346"><img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b" alt="arXiv 2612.17346"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-2ea44f.svg" alt="License: MITNC-1.0"/></a>
 </p>
 
