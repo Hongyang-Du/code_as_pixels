@@ -25,27 +25,17 @@
 </p>
 
 <p>
-  <a href="https://hongyang-du.github.io/code_as_pixels/">
-    <img src="https://img.shields.io/badge/Project%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Project Blog"/>
-  </a>
-  <a href="https://huggingface.co/datasets/Hongyang-Du/code-as-pixels">
-    <img src="https://img.shields.io/badge/HF%20Dataset-code--as--pixels-ffd21e?logo=huggingface&logoColor=black" alt="HF Dataset"/>
-  </a>
-  <a href="https://arxiv.org/abs/2612.17346">
-    <img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b?logo=arxiv&logoColor=white" alt="arXiv 2612.17346"/>
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"/>
-  </a>
+  <a href="https://hongyang-du.github.io/code_as_pixels/"><img src="https://img.shields.io/badge/Project%20Blog-0071e3?logo=googlechrome&logoColor=white" alt="Project Blog"/></a>
+  <a href="https://huggingface.co/datasets/Hongyang-Du/code-as-pixels"><img src="https://img.shields.io/badge/HF%20Dataset-code--as--pixels-ffd21e?logo=huggingface&logoColor=black" alt="HF Dataset"/></a>
+  <a href="https://arxiv.org/abs/2612.17346"><img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b?logo=arxiv&logoColor=white" alt="arXiv 2612.17346"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"/></a>
 </p>
 
 <p>
   <strong>A coding agent writes Python that repaints pixels. A frozen flow model renders them — zero fine-tuning.</strong>
 </p>
 
-<a href="https://hongyang-du.github.io/code_as_pixels/">
-  <img src="assets/teaser_paper.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks including the 20-model GEditBench v2 arena" width="960"/>
-</a>
+<a href="https://hongyang-du.github.io/code_as_pixels/"><img src="assets/teaser_paper.png" alt="Code as Pixels overview across 14 generation, single-turn editing, and multi-session editing benchmarks including the 20-model GEditBench v2 arena" width="960"/></a>
 
 <p>
   <sub>
