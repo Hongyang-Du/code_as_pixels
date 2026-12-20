@@ -35,7 +35,7 @@
     <img src="https://img.shields.io/badge/arXiv-2612.17346-b31b1b?logo=arxiv&logoColor=white" alt="arXiv 2612.17346"/>
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MITNC-1.0"/>
+    <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"/>
   </a>
 </p>
 
@@ -355,4 +355,4 @@ code_as_pixels/
 
 ## License
 
-Released under the [MIT License](LICENSE). Pretrained diffusion backbones (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`, `MiniMax-H3-Image`) and evaluation benchmarks remain subject to their respective licenses.
+Released under the [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE). Pretrained diffusion backbones (`FLUX.1-dev`, `Qwen-Image`, `LongCat-Image`, `MiniMax-H3-Image`) and evaluation benchmarks remain subject to their respective licenses.
